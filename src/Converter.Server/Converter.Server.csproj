@@ -6,6 +6,6 @@
   <ItemGroup>
     <ProjectReference Include="../Converter.Core/Converter.Core.csproj" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
   </ItemGroup>
 </Project>
