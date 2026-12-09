@@ -1,27 +1,57 @@
 namespace ModelFormatConverter;
 
 public sealed record ImageAppFormatSupport(string Status, string Reason);
-public sealed record ImageAppProfile(string Name, string Documentation, IReadOnlyDictionary<string, ImageAppFormatSupport> Formats);
+public sealed record ImageAppProfile(string Name, string Documentation, IReadOnlyDictionary<string, ImageAppFormatSupport> Formats)
+{
+    public string Group { get; init; } = "Image apps";
+}
 
-public static class ImageAppCompatibility
+public static partial class ImageAppCompatibility
 {
     private const string BackendUnknown = "This exact model and export layout is not covered by the app's documented loaders.";
     private const string CompanionFiles = "Use the matching text encoders and VAE where the model needs them.";
     private const string ComfyLayout = "Use a ComfyUI version that supports this native quantization layout.";
 
-    private enum ImageApp { ComfyUi, A1111, Forge, ReForge, InvokeAi, Diffusers }
+    private enum ImageApp
+    {
+        A1111, Forge, ReForge, ForgeClassic, ForgeNeo, SdNext, WebUiUx, ErsatzForge,
+        ComfyUi, SwarmUi, InvokeAi, KritaAiDiffusion,
+        Fooocus, RuinedFooocus, FooocusPlus, EasyDiffusion,
+        DrawThings, DiffusionBee, MochiDiffusion, StabilityMatrix, Diffusers
+    }
     private enum Family { Unknown, SdClassic, SdXl, Sd3, Flux1, Flux2, Flux3, ZImage, QwenImage, Krea2, Moss, Anima, Wan22 }
+
+    private const string WebInterfaces = "Web interfaces";
+    private const string WorkflowsAndCanvases = "Workflows and canvases";
+    private const string PromptFocusedApps = "Prompt-focused apps";
+    private const string AppleApps = "Apple apps";
+    private const string ManagersAndLibraries = "Managers and libraries";
 
     // Official destination-loader documentation, reviewed 2026-12-09. These rules describe
     // package layouts. They do not detect local installations or qualify inference hardware.
-    private static readonly (string Key, string Name, string Documentation, ImageApp App)[] Apps =
+    private static readonly (string Key, string Name, string Documentation, string Group, ImageApp App)[] Apps =
     [
-        ("comfyUi", "ComfyUI", "https://github.com/Comfy-Org/ComfyUI/blob/master/QUANTIZATION.md", ImageApp.ComfyUi),
-        ("a1111", "A1111", "https://github.com/AUTOMATIC1111/stable-diffusion-webui/wiki/Features", ImageApp.A1111),
-        ("forge", "Forge", "https://github.com/lllyasviel/stable-diffusion-webui-forge#quick-list", ImageApp.Forge),
-        ("reForge", "reForge", "https://github.com/Panchovix/stable-diffusion-webui-reForge/blob/main/docs/model_families.md", ImageApp.ReForge),
-        ("invokeAi", "InvokeAI", "https://invoke.ai/users-guide/models/model-format-support/", ImageApp.InvokeAi),
-        ("diffusers", "Diffusers", "https://huggingface.co/docs/diffusers/using-diffusers/other-formats", ImageApp.Diffusers),
+        ("a1111", "A1111", "https://github.com/AUTOMATIC1111/stable-diffusion-webui/wiki/Features", WebInterfaces, ImageApp.A1111),
+        ("forge", "Forge", "https://github.com/lllyasviel/stable-diffusion-webui-forge#quick-list", WebInterfaces, ImageApp.Forge),
+        ("reForge", "reForge", "https://github.com/Panchovix/stable-diffusion-webui-reForge/blob/main/docs/model_families.md", WebInterfaces, ImageApp.ReForge),
+        ("forgeClassic", "Forge Classic", "https://github.com/Haoming02/sd-webui-forge-classic/blob/classic/README.md", WebInterfaces, ImageApp.ForgeClassic),
+        ("forgeNeo", "Forge Neo", "https://github.com/Haoming02/sd-webui-forge-classic/blob/neo/README.md", WebInterfaces, ImageApp.ForgeNeo),
+        ("sdNext", "SD.Next", "https://vladmandic.github.io/sdnext-docs/Model-Loading/", WebInterfaces, ImageApp.SdNext),
+        ("webUiUx", "Stable Diffusion WebUI UX", "https://github.com/anapnoe/stable-diffusion-webui-ux", WebInterfaces, ImageApp.WebUiUx),
+        ("ersatzForge", "ersatzForge", "https://github.com/DenOfEquity/ersatzForge", WebInterfaces, ImageApp.ErsatzForge),
+        ("comfyUi", "ComfyUI", "https://github.com/Comfy-Org/ComfyUI/blob/master/QUANTIZATION.md", WorkflowsAndCanvases, ImageApp.ComfyUi),
+        ("swarmUi", "SwarmUI", "https://github.com/mcmonkeyprojects/SwarmUI/blob/master/docs/Model%20Support.md", WorkflowsAndCanvases, ImageApp.SwarmUi),
+        ("invokeAi", "InvokeAI", "https://invoke.ai/users-guide/models/model-format-support/", WorkflowsAndCanvases, ImageApp.InvokeAi),
+        ("kritaAiDiffusion", "Krita AI Diffusion", "https://docs.interstice.cloud/base-models/", WorkflowsAndCanvases, ImageApp.KritaAiDiffusion),
+        ("fooocus", "Fooocus", "https://github.com/lllyasviel/Fooocus", PromptFocusedApps, ImageApp.Fooocus),
+        ("ruinedFooocus", "RuinedFooocus", "https://github.com/runew0lf/RuinedFooocus/blob/main/update_log.md", PromptFocusedApps, ImageApp.RuinedFooocus),
+        ("fooocusPlus", "FooocusPlus", "https://github.com/DavidDragonsage/FooocusPlus#supported-models", PromptFocusedApps, ImageApp.FooocusPlus),
+        ("easyDiffusion", "Easy Diffusion", "https://github.com/easydiffusion/easydiffusion/releases/tag/v3.0.16", PromptFocusedApps, ImageApp.EasyDiffusion),
+        ("drawThings", "Draw Things", "https://github.com/drawthingsai/community-docs/blob/main/Documentation.docc/2.Models.md", AppleApps, ImageApp.DrawThings),
+        ("diffusionBee", "DiffusionBee", "https://github.com/divamgupta/diffusionbee-stable-diffusion-ui/blob/master/backends/model_converter/convert_model.py", AppleApps, ImageApp.DiffusionBee),
+        ("mochiDiffusion", "Mochi Diffusion", "https://github.com/MochiDiffusion/MochiDiffusion#models", AppleApps, ImageApp.MochiDiffusion),
+        ("stabilityMatrix", "Stability Matrix", "https://github.com/LykosAI/StabilityMatrix/wiki/Inference-Guide", ManagersAndLibraries, ImageApp.StabilityMatrix),
+        ("diffusers", "Diffusers", "https://huggingface.co/docs/diffusers/using-diffusers/other-formats", ManagersAndLibraries, ImageApp.Diffusers),
     ];
 
     public static IReadOnlyDictionary<string, ImageAppProfile> Describe(SourceInspection source)
@@ -29,7 +59,7 @@ public static class ImageAppCompatibility
         var facts = new ModelFacts(source);
         return Apps.ToDictionary(profile => profile.Key, profile => new ImageAppProfile(profile.Name,
             profile.Documentation, source.Targets.ToDictionary(target => target.Format.ToString(),
-                target => Classify(profile.App, facts, target), StringComparer.Ordinal)), StringComparer.Ordinal);
+                target => Classify(profile.App, facts, target), StringComparer.Ordinal)) { Group = profile.Group }, StringComparer.Ordinal);
     }
 
     private static ImageAppFormatSupport Classify(ImageApp app, ModelFacts model, TargetOption option)
@@ -38,6 +68,14 @@ public static class ImageAppCompatibility
         if (model.Kind == ArtifactKind.LanguageModel || FormatLabels.IsLanguageOnlyGguf(target) ||
             LanguageDeployment.Handles(target) || LanguageExporter.AutoRound(target))
             return Unsupported("Use the language model's own inference runtime for this export.");
+        if (app is ImageApp.ForgeClassic or ImageApp.ForgeNeo or ImageApp.SdNext or ImageApp.WebUiUx or ImageApp.ErsatzForge)
+            return WebUi(app, model, option);
+        if (app is ImageApp.SwarmUi or ImageApp.KritaAiDiffusion or ImageApp.StabilityMatrix)
+            return BackendApp(app, model, option);
+        if (app is ImageApp.Fooocus or ImageApp.RuinedFooocus or ImageApp.FooocusPlus or ImageApp.EasyDiffusion or
+            ImageApp.DrawThings or ImageApp.DiffusionBee or ImageApp.MochiDiffusion)
+            return OtherApp(app, model, option);
+
         if (target is TargetFormat.Float16 or TargetFormat.BFloat16) return FloatingPoint(app, model, target);
         if (FormatLabels.IsGguf(target)) return Gguf(app, model, target);
 
@@ -174,7 +212,7 @@ public static class ImageAppCompatibility
 
     private static ImageAppFormatSupport Supported(string reason) => new("supported", reason);
     private static ImageAppFormatSupport Conditional(string reason) => new("conditional", reason);
-    private static ImageAppFormatSupport Unknown() => new("unknown", BackendUnknown);
+    private static ImageAppFormatSupport Unknown(string reason = BackendUnknown) => new("unknown", reason);
     private static ImageAppFormatSupport Unsupported(string reason) => new("unsupported", reason);
 
     private sealed class ModelFacts
@@ -182,8 +220,11 @@ public static class ImageAppCompatibility
         internal ArtifactKind Kind { get; }
         internal ModelContainer Container { get; }
         internal Family Family { get; }
+        internal bool IsSd1 { get; }
+        internal bool IsSd2 { get; }
         internal bool IsClassicCheckpoint { get; }
         internal bool IsFlux2Klein4B { get; }
+        internal bool IsFlux2Klein9B { get; }
         internal bool HasRegistryMatch { get; }
         internal bool CanWriteComfyGguf { get; }
         internal bool IsDenoiser => Kind is ArtifactKind.Checkpoint or ArtifactKind.DiffusionModel;
@@ -193,7 +234,11 @@ public static class ImageAppCompatibility
         {
             Kind = source.Kind;
             Container = source.Container;
-            Family = IdentifyFamily(source);
+            string architecture = source.Architecture.ToLowerInvariant();
+            int classicVersion = ClassicVersion(architecture, source.Tensors);
+            IsSd1 = classicVersion == 1;
+            IsSd2 = classicVersion == 2;
+            Family = classicVersion == 0 ? IdentifyFamily(architecture) : Family.SdClassic;
             HasRegistryMatch = source.Warnings.Any(warning => warning.StartsWith("ComfyUI ", StringComparison.Ordinal) &&
                 warning.Contains(" matched ", StringComparison.Ordinal));
             CanWriteComfyGguf = GgufFile.Architecture(source.Architecture) is not null;
@@ -203,19 +248,31 @@ public static class ImageAppCompatibility
                     source.Tensors.Any(t => t.Name.StartsWith(Family == Family.SdXl ? "conditioner." : "cond_stage_model.",
                         StringComparison.Ordinal));
             if (Family == Family.Flux2)
-                IsFlux2Klein4B = HasFluxShape("img_in.weight", [3072, 128]) && HasFluxShape("txt_in.weight", [3072, 7680]);
+            {
+                var imageInput = FluxShape("img_in.weight");
+                var textInput = FluxShape("txt_in.weight");
+                IsFlux2Klein4B = imageInput is [3072, 128] && textInput is [3072, 7680];
+                IsFlux2Klein9B = imageInput is [4096, 128] && textInput is [4096, 12288];
+            }
 
-            bool HasFluxShape(string name, long[] shape) => source.Tensors.Any(t =>
-                (t.Name == name || t.Name == "diffusion_model." + name || t.Name == "model.diffusion_model." + name) &&
-                t.Shape.AsSpan().SequenceEqual(shape));
+            long[]? FluxShape(string name) => source.Tensors.FirstOrDefault(t =>
+                t.Name == name || t.Name == "diffusion_model." + name || t.Name == "model.diffusion_model." + name)?.Shape;
         }
 
-        private static Family IdentifyFamily(SourceInspection source) => source.Architecture.ToLowerInvariant() switch
+        private static int ClassicVersion(string architecture, IReadOnlyList<TensorSummary> tensors)
         {
-            "sd1" or "sd15" or "sd20" => Family.SdClassic,
-            "latent_diffusion" when source.Tensors.Any(t => t.Shape is [_, 768 or 1024] &&
+            if (architecture is "sd1" or "sd15") return 1;
+            if (architecture is "sd2" or "sd20" or "sd21") return 2;
+            if (architecture != "latent_diffusion") return 0;
+            var widths = tensors.Where(t => t.Shape is [_, 768 or 1024] &&
                 t.Name.StartsWith("model.diffusion_model.", StringComparison.Ordinal) &&
-                t.Name.EndsWith(".attn2.to_k.weight", StringComparison.Ordinal)) => Family.SdClassic,
+                t.Name.EndsWith(".attn2.to_k.weight", StringComparison.Ordinal))
+                .Select(t => t.Shape[1]).Distinct().Take(2).ToArray();
+            return widths switch { [768] => 1, [1024] => 2, _ => 0 };
+        }
+
+        private static Family IdentifyFamily(string architecture) => architecture switch
+        {
             "sdxl" or "sdxlrefiner" => Family.SdXl,
             "sd3" => Family.Sd3,
             "flux" => Family.Flux1,

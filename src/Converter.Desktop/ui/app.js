@@ -261,6 +261,7 @@ function renderWorkbench() {
   byId("fit-controls").hidden = state.mode !== "fit";
   byId("format-controls").hidden = state.mode === "fit";
   byId("destination-app-settings").hidden = language;
+  renderDestinationApps(s.appCompatibility);
   byId("depth-setting").hidden = state.mode === "fit";
   byId("undo-intent").hidden = !intentUndo;
   set("target-label", state.mode === "fit" ? "Fastest measured recipe" :
@@ -268,6 +269,28 @@ function renderWorkbench() {
   renderOptions();
   renderPins();
   renderControls();
+}
+function renderDestinationApps(profiles) {
+  if (!profiles) return;
+  const picker = byId("destination-app");
+  const entries = Object.entries(profiles);
+  if (picker.options.length === entries.length + 1 &&
+      entries.every(([id], index) => picker.options[index + 1].value === id)) return;
+
+  const selection = picker.value;
+  const groups = new Map();
+  for (const [id, profile] of entries) {
+    if (!groups.has(profile.group)) {
+      const group = tag("optgroup");
+      group.label = profile.group;
+      groups.set(profile.group, group);
+    }
+    const option = tag("option", profile.name);
+    option.value = id;
+    groups.get(profile.group).append(option);
+  }
+  picker.replaceChildren(picker.options[0], ...groups.values());
+  picker.value = Object.hasOwn(profiles, selection) ? selection : "";
 }
 function selectedDestinationApp() {
   const picker = byId("destination-app");
