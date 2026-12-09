@@ -125,7 +125,14 @@ Check("Destination app guidance checks architecture and layout while preserving 
     var sd3 = new SourceInspection("sd3.safetensors", ModelContainer.Safetensors, ArtifactKind.DiffusionModel,
         "SD3", false, 4096, 1, 0, [], targets, []);
     var profiles = ImageAppCompatibility.Describe(sd3);
-    Require(profiles.Keys.ToHashSet().SetEquals(["comfyUi", "a1111", "forge", "reForge", "invokeAi", "diffusers"]));
+    Require(profiles.Keys.SequenceEqual(["a1111", "forge", "reForge", "forgeClassic", "forgeNeo", "sdNext", "webUiUx", "ersatzForge",
+        "comfyUi", "swarmUi", "invokeAi", "kritaAiDiffusion", "fooocus", "ruinedFooocus", "fooocusPlus", "easyDiffusion",
+        "drawThings", "diffusionBee", "mochiDiffusion", "stabilityMatrix", "diffusers"]));
+    Require(profiles.Values.Select(profile => profile.Group).Distinct().Count() == 5);
+    Require(profiles.Values.All(profile => profile.Formats.Count == targets.Length));
+    using var serialized = JsonSerializer.SerializeToDocument(profiles, ConverterJson.Options);
+    Require(serialized.RootElement.GetProperty("forgeClassic").GetProperty("group").GetString() == "Web interfaces");
+    Require(serialized.RootElement.GetProperty("mochiDiffusion").GetProperty("group").GetString() == "Apple apps");
     Require(profiles["comfyUi"].Formats["Int8ConvRot"].Status == "conditional");
     Require(profiles["invokeAi"].Formats["Int8ConvRot"].Status == "unsupported");
     Require(profiles["invokeAi"].Formats["Q4_K_M"].Status == "conditional");
@@ -143,15 +150,46 @@ Check("Destination app guidance checks architecture and layout while preserving 
     Require(ImageAppCompatibility.Describe(klein)["reForge"].Formats["BFloat16"].Status == "conditional");
     Require(ImageAppCompatibility.Describe(fluxDev)["reForge"].Formats["BFloat16"].Status == "unknown");
     Require(ImageAppCompatibility.Describe(fluxDev)["reForge"].Formats["Int8ConvRot"].Status == "unknown");
-    var forge = ImageAppCompatibility.Describe(sd3 with { Architecture = "flux" })["forge"].Formats;
+    var flux = ImageAppCompatibility.Describe(sd3 with { Architecture = "flux" });
+    var forge = flux["forge"].Formats;
     Require(forge["Q4_K_M"].Status == "conditional" && forge["BnbFp4"].Status == "conditional");
+    Require(flux["swarmUi"].Formats["Q4_K_M"].Reason.Contains("ComfyUI", StringComparison.Ordinal));
+    Require(flux["stabilityMatrix"].Formats["Q4_K_M"].Reason.Contains("Inference", StringComparison.Ordinal));
+    Require(flux["sdNext"].Formats["Q4_K_M"].Status == "conditional");
+    Require(flux["ruinedFooocus"].Formats["Q4_K_M"].Status == "conditional");
+    Require(flux["fooocusPlus"].Formats["Q4_K_M"].Status == "conditional");
+    Require(flux["easyDiffusion"].Formats["Q4_K_M"].Reason.Contains("v4 engine", StringComparison.Ordinal));
+    Require(flux["stabilityMatrix"].Formats["BnbFp4"].Status == "unknown");
+    Require(flux["forgeClassic"].Formats["Float16"].Status == "unsupported");
+    Require(flux["forgeNeo"].Formats["Int8ConvRot"].Status == "conditional");
+    Require(flux["ersatzForge"].Formats["Int8ConvRot"].Status == "unsupported");
+    Require(flux["webUiUx"].Formats["Q4_K_M"].Status == "unsupported");
+    Require(ImageAppCompatibility.Describe(klein)["kritaAiDiffusion"].Formats["BFloat16"].Status == "conditional");
+    Require(ImageAppCompatibility.Describe(fluxDev)["kritaAiDiffusion"].Formats["BFloat16"].Status == "unknown");
 
     var classic = sd3 with { Kind = ArtifactKind.Checkpoint, Architecture = "sdxl", Tensors = [
         new("model.diffusion_model.input_blocks.0.0.weight", "F32", [320, 4, 3, 3], 0),
         new("conditioner.embedders.0.transformer.text_model.embeddings.token_embedding.weight", "F32", [49408, 768], 0),
         new("first_stage_model.encoder.conv_in.weight", "F32", [128, 3, 3, 3], 0),
     ] };
-    Require(ImageAppCompatibility.Describe(classic)["a1111"].Formats["Float16"].Status == "supported");
+    var classicApps = ImageAppCompatibility.Describe(classic);
+    Require(classicApps["a1111"].Formats["Float16"].Status == "supported");
+    Require(classicApps["fooocus"].Formats["Float16"].Status == "supported");
+    Require(classicApps["easyDiffusion"].Formats["Float16"].Status == "supported");
+    Require(classicApps["drawThings"].Formats["Float16"].Status == "conditional");
+    Require(classicApps["diffusionBee"].Formats["Float16"].Status == "unknown");
+    Require(classicApps["mochiDiffusion"].Formats["Float16"].Status == "unsupported");
+    var classicSd2 = classic with { Architecture = "latent_diffusion", Tensors = [
+        new("model.diffusion_model.input_blocks.0.0.weight", "F32", [320, 4, 3, 3], 0),
+        new("cond_stage_model.model.token_embedding.weight", "F32", [49408, 1024], 0),
+        new("first_stage_model.encoder.conv_in.weight", "F32", [128, 3, 3, 3], 0),
+        new("model.diffusion_model.input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight", "F32", [320, 1024], 0),
+    ] };
+    var sd2Apps = ImageAppCompatibility.Describe(classicSd2);
+    Require(sd2Apps["forgeClassic"].Formats["Float16"].Status == "unsupported");
+    Require(sd2Apps["forgeNeo"].Formats["Float16"].Status == "unsupported");
+    Require(sd2Apps["diffusionBee"].Formats["Float16"].Status == "conditional" &&
+        sd2Apps["diffusionBee"].Formats["BFloat16"].Status == "unsupported");
     var unrecognized = sd3 with { Architecture = "unknown" };
     Require(ImageAppCompatibility.Describe(unrecognized)["invokeAi"].Formats["Float16"].Status == "unknown");
 });

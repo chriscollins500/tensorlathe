@@ -42,6 +42,23 @@ TensorLathe runs on its own. Check the exact model, file layout, and precision y
 
 This table describes published loader support checked December 9, 2026. It does not record end-to-end verification of TensorLathe exports in every listed app.
 
+## Expanded destination picker
+
+In Preview 3, the **Destination app** menu presents the following groups. Choose **All formats** to compare every available export without a destination selected. The app profiles use published loader requirements for the model family, weight layout, and format.
+
+| Group | Apps in the picker |
+| --- | --- |
+| Web interfaces | A1111, Forge, reForge, Forge Classic, Forge Neo, SD.Next, Stable Diffusion WebUI UX, ersatzForge |
+| Workflows and canvases | ComfyUI, SwarmUI, InvokeAI, Krita AI Diffusion |
+| Prompt-focused apps | Fooocus, RuinedFooocus, FooocusPlus, Easy Diffusion |
+| Apple apps | Draw Things, DiffusionBee, Mochi Diffusion |
+| Managers and libraries | Stability Matrix, Diffusers |
+
+- **Forge forks.** Check the fork and branch as well as the model family. Forge Classic and Forge Neo have separate compatibility profiles. [Forge Classic and Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic)
+- **ComfyUI-based frontends.** For SwarmUI and Krita AI Diffusion, check the backend build, model family, and any required loader nodes. Krita's model menu has additional workflow requirements. [SwarmUI model support](https://github.com/mcmonkeyprojects/SwarmUI/blob/master/docs/Model%20Support.md) · [Krita base models](https://docs.interstice.cloud/base-models/)
+- **Apple apps.** Check the app's custom-model import route. Some supported checkpoints need conversion into the app's internal format or a complete model folder with components. [Draw Things model guide](https://github.com/drawthingsai/community-docs/blob/main/Documentation.docc/2.Models.md) · [DiffusionBee](https://github.com/divamgupta/diffusionbee-stable-diffusion-ui) · [Mochi Diffusion](https://github.com/MochiDiffusion/MochiDiffusion)
+- **Stability Matrix.** Choose the Stability Matrix profile for its Inference tab. When it launches a separate app, choose that app's profile. [Stability Matrix Inference guide](https://github.com/LykosAI/StabilityMatrix/wiki/Inference-Guide)
+
 ## ComfyUI model families
 
 TensorLathe can query the native registry of a configured ComfyUI build. The **Check ComfyUI model family** action checks the source using that registry when available. A recognized family is a starting point. The individual file may still need a specific layout, model component, recipe, or loader.
