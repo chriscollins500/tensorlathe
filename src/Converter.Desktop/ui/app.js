@@ -15,6 +15,12 @@ const state = {
   source: null, destination: null, recipes: [], history: [], pendingJob: null,
   suggestion: null, mode: "exact", format: null, exactLimit: false, pins: new Set(), plan: null, running: false
 };
+const compatibilityLabels = {
+  supported: { label: "Documented match", order: 0 },
+  conditional: { label: "Check requirements", order: 1 },
+  unknown: { label: "Compatibility unknown", order: 2 },
+  unsupported: { label: "Unsupported by this app", order: 3 }
+};
 
 function rpc(command, data = {}) {
   if (!bridge) return Promise.reject(new Error("Open the Windows app to work with local model files."));
@@ -254,6 +260,7 @@ function renderWorkbench() {
   byId("budget-controls").hidden = state.mode !== "budget" && !state.exactLimit;
   byId("fit-controls").hidden = state.mode !== "fit";
   byId("format-controls").hidden = state.mode === "fit";
+  byId("destination-app-settings").hidden = language;
   byId("depth-setting").hidden = state.mode === "fit";
   byId("undo-intent").hidden = !intentUndo;
   set("target-label", state.mode === "fit" ? "Fastest measured recipe" :
@@ -262,13 +269,37 @@ function renderWorkbench() {
   renderPins();
   renderControls();
 }
+function selectedDestinationApp() {
+  const picker = byId("destination-app");
+  if (!state.source || state.source.kind === "LanguageModel" || state.mode === "fit" || !picker.value) return null;
+  const profile = state.source.appCompatibility?.[picker.value];
+  return { name: profile?.name ?? picker.selectedOptions[0].textContent, formats: profile?.formats };
+}
+function assessFormat(app, format) {
+  const entry = app.formats?.[format];
+  const status = Object.hasOwn(compatibilityLabels, entry?.status) ? entry.status : "unknown";
+  return { status, ...compatibilityLabels[status], reason: entry?.reason };
+}
 function renderOptions() {
   if (!state.source) return;
   const list = byId("options");
   const oldFocus = list.contains(document.activeElement) ? document.activeElement.dataset.format : undefined;
   list.replaceChildren();
   const bytesLimit = draft()?.maximumBytes;
-  for (const t of state.source.targets.filter(t => t.available)) {
+  const app = selectedDestinationApp();
+  const available = state.source.targets.filter(t => t.available)
+    .map(target => ({ target, match: app ? assessFormat(app, target.format) : null }));
+  let compatibilitySummary = "";
+  if (app && available.length) {
+    available.sort((a, b) => a.match.order - b.match.order);
+    const documented = available.filter(item => item.match.status === "supported").length;
+    const conditional = available.filter(item => item.match.status === "conditional").length;
+    compatibilitySummary = documented ? `${documented} documented ${documented === 1 ? "match" : "matches"}` :
+      "No documented direct match";
+    if (conditional) compatibilitySummary += ` · ${conditional} with requirements`;
+  }
+  set("destination-app-summary", compatibilitySummary);
+  for (const { target: t, match } of available) {
     const outside = state.source.kind !== "LanguageModel" && bytesLimit !== null && t.estimatedBytes > bytesLimit;
     const row = button("", () => selectFormat(t.format), "target" + (outside ? " outside" : ""));
     row.dataset.format = t.format;
@@ -279,8 +310,11 @@ function renderOptions() {
     meter.value = t.estimatedBytes;
     meter.setAttribute("aria-label", t.label + " estimated size");
     const label = tag("span", t.label);
-    label.append(tag("small", t.runtime, "secondary"));
+    const detail = tag("small", match?.label ?? t.runtime, "secondary");
+    if (match) detail.dataset.compatibility = match.status;
+    label.append(detail);
     row.append(label, meter, tag("code", formatBytes(t.estimatedBytes)));
+    if (match?.reason) row.append(tag("small", match.reason, "compatibility-reason secondary"));
     list.append(row);
     if (oldFocus === t.format) row.focus({ preventScroll: true });
   }
@@ -291,6 +325,20 @@ function renderOptions() {
   for (const item of unavailable) reasons.append(tag("li", item.label + " · " + item.reason));
   byId("unavailable").hidden = !unavailable.length;
   set("unavailable-count", unavailable.length || "");
+}
+function renderPlanCompatibility() {
+  const app = selectedDestinationApp();
+  const format = state.plan?.target?.format;
+  const notice = byId("plan-compatibility");
+  notice.hidden = !app || !format;
+  if (notice.hidden) {
+    notice.textContent = "";
+    delete notice.dataset.compatibility;
+    return;
+  }
+  const match = assessFormat(app, format);
+  notice.dataset.compatibility = match.status;
+  notice.textContent = `${app.name} · ${match.label}` + (state.mode === "budget" && match.reason ? ` · ${match.reason}` : "");
 }
 function renderPins() {
   const pins = byId("pin-list");
@@ -320,6 +368,7 @@ function renderControls() {
   byId("clear-language-calibration").disabled = state.running;
   byId("float-matmul-label").hidden = !allowsFloatMatmul();
   byId("float-matmul").disabled = state.running;
+  renderPlanCompatibility();
 }
 function allowsFloatMatmul() {
   return state.mode === "exact" && state.format === "Int8ConvRot" && byId("depth").value !== "Fidelity";
@@ -940,6 +989,7 @@ byId("intent-form").addEventListener("submit", e => {
   try { applyIntent(); } catch (err) { notice(err.message); }
 });
 byId("tensor-filter").addEventListener("input", renderTensors);
+byId("destination-app").addEventListener("change", () => { renderOptions(); renderPlanCompatibility(); });
 byId("budget").addEventListener("input", e => { byId("budget-value").value = e.target.value; renderOptions(); schedulePlan(); });
 byId("budget-value").addEventListener("input", e => { byId("budget").value = e.target.value; renderOptions(); schedulePlan(); });
 for (const id of ["depth", "device", "export-name", "requantize", "float-matmul", "cpu-threads", "gpu-devices", "vram-budget", "workload-width", "workload-height", "low-disk-fit"])

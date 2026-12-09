@@ -113,6 +113,48 @@ Check("Manual format and GPU workload have distinct request contracts", () =>
     ExpectFailure(() => ConversionEngine.Plan(fit with { GpuFit = workload with { Width = 767 } }), "multiples of 32");
     ExpectFailure(() => ConversionEngine.Plan(fit), "single-file native image checkpoint");
 });
+Check("Destination app guidance checks architecture and layout while preserving manual targets", () =>
+{
+    TargetOption[] targets = [
+        new(TargetFormat.Float16, "FP16", "Safetensors", true, null, 1024, 10),
+        new(TargetFormat.BFloat16, "BF16", "Safetensors", true, null, 1024, 10),
+        new(TargetFormat.Int8ConvRot, "INT8 ConvRot", "ComfyUI", true, null, 1024, 10),
+        new(TargetFormat.Q4_K_M, "GGUF Q4_K_M", "GGUF", true, null, 1024, 10),
+        new(TargetFormat.BnbFp4, "bitsandbytes FP4", "bitsandbytes", true, null, 1024, 10),
+    ];
+    var sd3 = new SourceInspection("sd3.safetensors", ModelContainer.Safetensors, ArtifactKind.DiffusionModel,
+        "SD3", false, 4096, 1, 0, [], targets, []);
+    var profiles = ImageAppCompatibility.Describe(sd3);
+    Require(profiles.Keys.ToHashSet().SetEquals(["comfyUi", "a1111", "forge", "reForge", "invokeAi", "diffusers"]));
+    Require(profiles["comfyUi"].Formats["Int8ConvRot"].Status == "conditional");
+    Require(profiles["invokeAi"].Formats["Int8ConvRot"].Status == "unsupported");
+    Require(profiles["invokeAi"].Formats["Q4_K_M"].Status == "conditional");
+    Require(profiles["a1111"].Formats["Q4_K_M"].Status == "unsupported");
+    Require(profiles["a1111"].Formats["Float16"].Status == "unknown");
+    Require(profiles["diffusers"].Formats["Int8ConvRot"].Reason.Contains("ComfyQuantizationConfig", StringComparison.Ordinal));
+    Require(sd3.Targets.SequenceEqual(targets) && sd3.Targets.All(target => target.Available));
+
+    var klein = sd3 with { Architecture = "flux2", Tensors = [
+        new("img_in.weight", "BF16", [3072, 128], 0), new("txt_in.weight", "BF16", [3072, 7680], 0),
+    ] };
+    var fluxDev = klein with { Tensors = [
+        new("img_in.weight", "BF16", [6144, 128], 0), new("txt_in.weight", "BF16", [6144, 15360], 0),
+    ] };
+    Require(ImageAppCompatibility.Describe(klein)["reForge"].Formats["BFloat16"].Status == "conditional");
+    Require(ImageAppCompatibility.Describe(fluxDev)["reForge"].Formats["BFloat16"].Status == "unknown");
+    Require(ImageAppCompatibility.Describe(fluxDev)["reForge"].Formats["Int8ConvRot"].Status == "unknown");
+    var forge = ImageAppCompatibility.Describe(sd3 with { Architecture = "flux" })["forge"].Formats;
+    Require(forge["Q4_K_M"].Status == "conditional" && forge["BnbFp4"].Status == "conditional");
+
+    var classic = sd3 with { Kind = ArtifactKind.Checkpoint, Architecture = "sdxl", Tensors = [
+        new("model.diffusion_model.input_blocks.0.0.weight", "F32", [320, 4, 3, 3], 0),
+        new("conditioner.embedders.0.transformer.text_model.embeddings.token_embedding.weight", "F32", [49408, 768], 0),
+        new("first_stage_model.encoder.conv_in.weight", "F32", [128, 3, 3, 3], 0),
+    ] };
+    Require(ImageAppCompatibility.Describe(classic)["a1111"].Formats["Float16"].Status == "supported");
+    var unrecognized = sd3 with { Architecture = "unknown" };
+    Require(ImageAppCompatibility.Describe(unrecognized)["invokeAi"].Formats["Float16"].Status == "unknown");
+});
 Check("Import one bounded API workflow and reject ambiguous conditioning", () =>
 {
     string workflow = D("sampling-api-workflow.json");
