@@ -1,0 +1,52 @@
+name: Report a Windows setup problem
+description: A ZIP, MSI, or setup EXE will not download, install, update, or open.
+labels:
+  - bug
+  - installer
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Start with the [Windows installation guide](https://github.com/chriscollins500/tensorlathe/wiki/Downloads-and-Installation). Keep Windows security settings enabled so we can diagnose the setup as it happened.
+
+        This report is public. Share just the relevant error text or log lines and remove your username, personal paths, and private network addresses.
+  - type: input
+    id: artifact
+    attributes:
+      label: Which download failed?
+      description: Give the GitHub release version and the filename you downloaded. For a download error, include the public link or page.
+      placeholder: TensorLathe-windows-x64.msi from the release page
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: When did it happen?
+      options:
+        - Downloading or extracting the ZIP
+        - Starting the MSI or setup EXE
+        - Installing a fresh copy
+        - Updating or removing an installed copy
+        - Creating a shortcut or opening the app after setup
+        - Opening the portable app
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Which version of Windows?
+      description: The version, build, and system type appear in Settings under System and About. Share what you know.
+      placeholder: Windows 11 25H2, 64-bit
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did you do, and what did Windows show?
+      description: Include the exact message or number. Mention any setup options you chose, such as the desktop shortcut.
+      placeholder: "I opened the setup EXE and clicked Install. Setup returned Windows Installer error 1601."
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshot or setup log
+      description: Optional. Share a cropped screenshot or the lines near the error. Check both for private details before attaching them.

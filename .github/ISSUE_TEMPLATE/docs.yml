@@ -1,17 +1,19 @@
-name: Improve the documentation
-description: A guide is hard to follow, missing a step, or has a broken link.
+name: Fix a guide or help page
+description: A guide is confusing, missing a step, or has a broken link.
+labels:
+  - documentation
 body:
   - type: input
     id: page
     attributes:
       label: Which page or section?
-      description: Paste the address or name the page and heading.
+      description: Paste the public link or name the guide and heading.
     validations:
       required: true
   - type: textarea
     id: request
     attributes:
       label: What were you trying to do, and where did you get stuck?
-      description: Suggest a correction if you have one.
+      description: Quote the step, describe what you expected the guide to explain, or suggest a correction. Remove private details from any screenshots.
     validations:
       required: true

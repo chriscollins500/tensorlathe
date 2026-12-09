@@ -1,45 +1,55 @@
-name: Report a problem
-description: The app, download, or website failed in a way you can describe.
+name: Report a bug
+description: A conversion stopped, a feature broke, or the website did not work.
+labels:
+  - bug
 body:
   - type: markdown
     attributes:
       value: |
-        Use [GitHub Discussions](https://github.com/chriscollins500/tensorlathe/discussions) for help or questions. This issue is public, so remove credentials, private links, and personal file paths from anything you share.
+        Use [Discussions](https://github.com/chriscollins500/tensorlathe/discussions) if you need help figuring out what happened. The issue chooser has separate forms for Windows setup and problems specific to one model.
+
+        This report is public. Share only error text and screenshots you can safely publish. Remove personal paths, private model links, and access tokens.
   - type: dropdown
     id: area
     attributes:
-      label: Where did the problem happen?
+      label: Where did it happen?
       options:
-        - Downloading or opening TensorLathe
-        - Opening a model or starting a conversion
-        - Saving or using the converted file
-        - Using the website
-        - Somewhere else in TensorLathe
+        - Opening or downloading a model
+        - Converting, pausing, or resuming
+        - Saving or finding an export
+        - Using the desktop app
+        - Using the command line, API, or MCP
+        - Visiting the website
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Release or website address
-      description: Use the release name from GitHub, the filename you downloaded, or the address of the affected page.
+      label: TensorLathe version or affected page
+      description: Copy the release version from GitHub, or give the full page address for a website bug.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: What did you do?
-      description: Describe what you clicked and in what order so someone can try the same steps.
+      label: How can we see the same problem?
+      description: List the steps you took. Include the source format and export choice when a conversion is involved.
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
-      label: What did you expect, and what happened instead?
-      description: Add the error message or a cropped screenshot if it helps.
+      label: What happened, and what did you expect?
+      description: Copy the exact error text if you see one. If the app stopped responding, say what was on screen.
     validations:
       required: true
   - type: input
     id: environment
     attributes:
-      label: Windows version, computer, or browser
-      description: Include any details you know that might affect the result.
+      label: Computer or browser details
+      description: Optional. For desktop and conversion problems, include your Windows version and graphics card if known. For web problems, include your browser.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Extra evidence
+      description: Optional. Paste relevant lines from the conversion report, or attach a cropped screenshot after checking it for private details.

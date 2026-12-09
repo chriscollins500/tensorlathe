@@ -27,6 +27,21 @@ The public preview bundles the desktop app, CLI, local REST and MCP host, and a 
 
 Keep related files together. Multimodal GGUF can require `mmproj.gguf` beside the model. ONNX can require additional graph and external weight files. Safetensors language exports can need the tokenizer and configuration. The export report lists companions where applicable.
 
+## Use an export in another image app
+
+TensorLathe runs on its own. Check the exact model, file layout, and precision your image app accepts. The same `.safetensors` extension can hold ordinary floating-point weights or one of several packed layouts.
+
+| Image app or tool | What to check before exporting |
+| --- | --- |
+| AUTOMATIC1111 | For an architecture your build already loads, pick an ordinary checkpoint in a supported precision. The WebUI documents single-file checkpoints, SDXL, and safetensors LoRAs. [A1111 model features](https://github.com/AUTOMATIC1111/stable-diffusion-webui/wiki/Features) |
+| Forge | Forge documents specific native FLUX.1 GGUF and bitsandbytes NF4 layouts. Check the exact variant, component files, and formats for your build. [Forge model notes](https://github.com/lllyasviel/stable-diffusion-webui-forge#quick-list) |
+| reForge | Current reForge uses a ComfyUI-derived backend and documents supported files by model family. One example is BF16 and GGUF diffusion models for FLUX.2 Klein 4B. [reForge model families](https://github.com/Panchovix/stable-diffusion-webui-reForge/blob/main/docs/model_families.md) |
+| InvokeAI | Its format table documents Comfy-style INT8 ConvRot for some model families. For SD 3, it lists Diffusers pipelines and supported transformer-only GGUF with separate companion components. [InvokeAI model format support](https://invoke.ai/users-guide/models/model-format-support/) |
+| Diffusers | Check whether the loader expects a single-file checkpoint or a pipeline folder with its model configuration and components. Quantized layouts have their own loading requirements. [Diffusers model formats](https://huggingface.co/docs/diffusers/using-diffusers/other-formats) |
+| kohya-ss | `sd-scripts` includes training and generation tools. The kohya GUI is used for training. When it produces a LoRA, check the generation app’s support for that LoRA layout and matching base model. [sd-scripts](https://github.com/kohya-ss/sd-scripts) · [kohya GUI](https://github.com/bmaltais/kohya_ss) |
+
+This table describes published loader support checked December 9, 2026. It does not record end-to-end verification of TensorLathe exports in every listed app.
+
 ## ComfyUI model families
 
 TensorLathe can query the native registry of a configured ComfyUI build. The **Check ComfyUI model family** action checks the source using that registry when available. A recognized family is a starting point. The individual file may still need a specific layout, model component, recipe, or loader.

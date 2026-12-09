@@ -1,17 +1,23 @@
-name: Suggest an improvement
-description: Suggest a feature or a clearer way to do something in TensorLathe.
+name: Request a feature
+description: Describe a specific task TensorLathe could make easier.
+labels:
+  - enhancement
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for a change you can describe with a concrete example. Bring early ideas and open questions to [Discussions](https://github.com/chriscollins500/tensorlathe/discussions).
   - type: textarea
     id: task
     attributes:
       label: What would you like to accomplish?
-      description: Describe what you do today and where it is difficult or time-consuming.
+      description: Give an example of your workflow today and explain where you lose time or get stuck.
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
-      label: What change would help?
-      description: An example model, app, or workflow can help explain the idea.
+      label: What would a useful result look like?
+      description: Tell us what the app should let you do. Use public examples or remove private details.
     validations:
       required: true

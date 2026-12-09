@@ -1,0 +1,18 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Suggest a new model, export format, image app, or a change that would make TensorLathe easier to use. Check the [compatibility guide](https://github.com/chriscollins500/tensorlathe/wiki/Compatibility) for existing options.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like TensorLathe to do?
+      description: Describe the result you want and the problem it would solve for you.
+      placeholder: I want to make a smaller copy of a model that will open in the app I already use.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: An example, if you have one
+      description: For a conversion request, share a public model link, the format you want, and the image app where you want to use it. A link to that app’s format documentation is helpful.

@@ -1,0 +1,17 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share a conversion or workflow that others can learn from. Link to publicly shareable files and remove personal paths from screenshots or conversion reports.
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What did you make or try?
+      description: Share your starting model, what you exported, and the app and version you used to open it.
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: What did you notice?
+      description: If you compared file size, GPU memory, or speed, include your hardware and the settings you kept the same. Include anything that did not work as expected.

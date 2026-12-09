@@ -1,11 +1,14 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Ask a question
+  - name: Ask for help or share an early idea
     url: https://github.com/chriscollins500/tensorlathe/discussions
-    about: Ask about getting started, choosing a format, or using your converted model.
-  - name: Read the step-by-step guides
-    url: https://github.com/chriscollins500/tensorlathe/wiki
-    about: Find setup instructions, compatibility details, and help with common problems.
+    about: Get help with choosing formats, fitting a model on your GPU, or loading an export.
+  - name: Follow your first conversion
+    url: https://github.com/chriscollins500/tensorlathe/wiki/Getting-Started
+    about: Open a model, choose an export format, and find the converted copy.
+  - name: See what your image app can load
+    url: https://github.com/chriscollins500/tensorlathe/wiki/Compatibility#use-an-export-in-another-image-app
+    about: Check file and loader requirements for ComfyUI, A1111, Forge, reForge, InvokeAI, and Diffusers.
   - name: Report a vulnerability privately
-    url: https://github.com/chriscollins500/tensorlathe/security/policy
-    about: Follow the security policy to keep sensitive details out of public issues.
+    url: https://github.com/chriscollins500/tensorlathe/security/advisories/new
+    about: Send a suspected vulnerability through GitHub's private reporting form.

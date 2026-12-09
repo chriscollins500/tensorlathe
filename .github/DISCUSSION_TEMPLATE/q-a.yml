@@ -1,0 +1,25 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        New to TensorLathe? Start with the [getting started guide](https://github.com/chriscollins500/tensorlathe/wiki/Getting-Started) or check [which formats your image app can load](https://github.com/chriscollins500/tensorlathe/wiki/Compatibility#use-an-export-in-another-image-app).
+
+        This discussion is public. Keep access tokens, private download links, and personal file paths out of posts and attachments. If you can reliably reproduce a bug, use the [issue form](https://github.com/chriscollins500/tensorlathe/issues/new/choose).
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like help with?
+      description: Tell us what you want to do, what you tried, and where you got stuck.
+      placeholder: I want to export a smaller copy of my model for the image app I already use.
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup, if relevant
+      description: Include the TensorLathe version, how you installed it, and the name and version of your image app. For a speed or memory question, include your GPU.
+  - type: textarea
+    id: details
+    attributes:
+      label: Model and format, if known
+      description: A public model link, the export format you tried, or the exact error message can help someone answer.
