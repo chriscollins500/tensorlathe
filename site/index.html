@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{{description}}">
+  <title>{{title}}</title>
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead"><a href="{{repoUrl}}">{{repository}}</a></header>
+  <main id="main" tabindex="-1">
+    <section class="hero" aria-labelledby="title">
+      <h1 id="title">{{title}}</h1>
+      <p>{{description}}</p>
+      <div class="actions">
+        <a class="primary" href="{{repoUrl}}">View source</a>
+        <a class="secondary" href="{{repoUrl}}#readme">Read the documentation</a>
+      </div>
+    </section>
+    <nav aria-label="Project information" class="utility">
+      <a href="{{repoUrl}}/issues">Report an issue</a>
+      <a href="deployment.json">Deployment details</a>
+    </nav>
+  </main>
+</body>
+</html>

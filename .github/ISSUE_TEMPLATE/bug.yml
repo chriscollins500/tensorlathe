@@ -1,0 +1,22 @@
+name: Report a problem
+description: Report a reproducible problem with the project or its website.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version or affected URL
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use public or synthetic examples and omit personal data.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed results
+    validations:
+      required: true

@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light dark;
+  --surface: #f8f9ff;
+  --foreground: #181b35;
+  --muted: #484d67;
+  --line: #b5bcdb;
+  --accent: #2a37a0;
+  --on-accent: #fff;
+  --frame: #d8deff;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  background-color: var(--surface);
+  color: var(--foreground);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #13162b;
+    --foreground: #f2f4ff;
+    --muted: #c1c8e0;
+    --line: #68719d;
+    --accent: #b5c1ff;
+    --on-accent: #141926;
+    --frame: #293667;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--accent); text-underline-offset: .18em; }
+a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.skip { position: absolute; inset: 1rem auto auto 1rem; padding: .5rem; z-index: 1; background: var(--surface); }
+.skip:not(:focus) { clip-path: inset(50%); }
+.masthead, main { width: min(78rem, 100% - 2rem); margin-inline: auto; }
+.masthead { padding-block: 1.1rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.hero {
+  margin-block: clamp(1.5rem, 5vw, 4rem) 0;
+  padding: clamp(1.1rem, 5.5vw, 5rem);
+  min-width: 0;
+  background: var(--frame);
+  border-top: .45rem solid var(--accent);
+}
+h1 { margin: 0; max-width: 21ch; font-size: clamp(2rem, 8vw, 6rem); line-height: 1.03; overflow-wrap: anywhere; }
+p { max-width: 55ch; margin: 1rem 0 1.65rem; color: var(--muted); font-size: clamp(1rem, 1.5vw, 1.35rem); }
+.actions, .utility { display: flex; flex-wrap: wrap; gap: .65rem 1.15rem; }
+.actions a { display: inline-flex; align-items: center; min-height: 2.75rem; max-width: 100%; padding: .5rem 1rem; font-weight: 650; }
+.primary { background: var(--accent); color: var(--on-accent); text-decoration: none; }
+.secondary { border: 1px solid var(--line); }
+.utility { padding-block: 1.25rem; margin-bottom: 1rem; }
+.utility a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+@media (forced-colors: active) { .primary, .secondary { border: 1px solid ButtonText; } }

@@ -1,0 +1,14 @@
+{
+  "name": "github-pages-project",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test",
+    "site:build": "node scripts/pages.mjs build",
+    "site:verify": "node --use-system-ca scripts/pages.mjs verify",
+    "site:preview": "node scripts/preview.mjs",
+    "project:new": "node scripts/new-project.mjs"
+  }
+}

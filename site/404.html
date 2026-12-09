@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page unavailable – {{title}}</title>
+  <link rel="stylesheet" href="{{prefix}}assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead"><a href="{{prefix}}">{{title}}</a></header>
+  <main id="main" tabindex="-1">
+    <section class="hero" aria-labelledby="title">
+      <h1 id="title">Page unavailable</h1>
+      <p>Use the project home or the GitHub repository to find what you need.</p>
+      <div class="actions">
+        <a class="primary" href="{{prefix}}">Project home</a>
+        <a class="secondary" href="{{repoUrl}}">View source</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
