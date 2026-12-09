@@ -82,7 +82,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $installerAssets $asset) -Destination $inputs
     }
 
-    $account = New-LocalUser -Name $name -Password $secret -Description 'Disposable TensorLathe installer acceptance account'
+    $account = New-LocalUser -Name $name -Password $secret -Description 'TensorLathe installer test account'
     $users = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
     $members = @(Get-LocalGroupMember -SID $users)
     if ($account.SID -notin $members.SID) { Add-LocalGroupMember -SID $users -Member $account }
