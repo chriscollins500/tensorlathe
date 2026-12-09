@@ -55,6 +55,8 @@
       <ComponentRef Id="DesktopShortcut" />
     </Feature>
 
+    <CustomAction Id="LaunchTensorLathe" FileRef="MainExecutable" ExeCommand=""
+                  Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
     <Property Id="DefaultUIFont" Value="InstallerBody" />
     <UI>
       <TextStyle Id="InstallerBody" FaceName="Segoe UI" Size="9" />
@@ -89,9 +91,10 @@
                  Property="RunAfterSetup" CheckBoxValue="1" Text="Run TensorLathe now"
                  HideCondition="WIX_UPGRADE_DETECTED" />
         <Control Id="Finish" Type="PushButton" X="240" Y="103" Width="64" Height="18" Default="yes" Text="Finish">
-          <Publish Event="MsiLaunchApp" Value="[#MainExecutable]"
-                   Condition="RunAfterSetup = &quot;1&quot; AND NOT Installed AND NOT WIX_UPGRADE_DETECTED" Order="1" />
-          <Publish Event="EndDialog" Value="Return" Order="2" />
+          <Publish Event="EndDialog" Value="Return" Order="1" />
+          <Publish Event="DoAction" Value="LaunchTensorLathe"
+                   Condition="RunAfterSetup = &quot;1&quot; AND NOT Installed AND NOT WIX_UPGRADE_DETECTED AND &amp;TensorLathe = 3"
+                   Order="2" />
         </Control>
       </Dialog>
       <InstallUISequence>
