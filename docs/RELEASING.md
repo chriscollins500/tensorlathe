@@ -26,6 +26,8 @@ Hosted acceptance uses a disposable standard-user profile on GitHub's Windows Se
 
 ## Prepare the GitHub preview
 
+The next installer preview is `v0.16.0-preview.3`. Use the [preview.3 release notes](releases/v0.16.0-preview.3.md) after the signed package passes verification. Until then, leave the public download pointing to the existing release.
+
 TensorLathe uses the account's private [GitHub project template](https://github.com/chriscollins500/github-project-template) at revision `93e65cce5e9ad10e898ff2235cad02bae58ba836`. It retains the starter's repository checks, issue forms, vulnerability reporting guidance, and disabled branch ruleset. The Pages workflow publishes the TensorLathe site with its exact-download verification.
 
 1. Use **Use this template → Create a new repository** to create `chriscollins500/tensorlathe`. Run `./eng/Stage-PublicSource.ps1 -Label github-template` and review the staged tree and its adjacent digest list. Use the staged tree as the repository contents for the initial TensorLathe import. It includes the application's source, website, adapted workflows, and notices.
