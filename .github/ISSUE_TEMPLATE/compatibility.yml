@@ -1,40 +1,54 @@
-name: Report a model compatibility problem
-description: A particular model cannot open, convert, or load in the app you use with it.
+name: Request model or format support
+description: A specific model will not open, an export format is missing, or the converted file will not load.
+labels:
+  - compatibility
 body:
   - type: markdown
     attributes:
       value: |
-        Check the [model compatibility guide](https://github.com/chriscollins500/tensorlathe/wiki/Compatibility) first. Share a public model link or a small synthetic example and keep private model files, access tokens, and personal paths out of the issue.
+        Check the [compatibility guide](https://github.com/chriscollins500/tensorlathe/wiki/Compatibility) for format support by image app. If you are still choosing a model or format, ask in [Discussions](https://github.com/chriscollins500/tensorlathe/discussions).
+
+        This report is public. Share a public model page or a small synthetic example. Keep model weights, gated download links, access tokens, and personal paths private.
   - type: input
     id: release
     attributes:
-      label: TensorLathe release
-      description: Use the release name from GitHub or the filename you downloaded.
+      label: TensorLathe version
+      description: Use the release version from GitHub, or say if this is a request you have yet to try.
     validations:
       required: true
   - type: textarea
     id: model
     attributes:
-      label: Which model and file did you open?
-      description: Include a public model page or a filename and family. Mention whether the model came as one file or several parts.
+      label: Which exact model file?
+      description: Give the public model page and the filename or shard index. For a private source, use a shareable example with the same model family and layout.
+      placeholder: Include the model variant and whether it is a checkpoint, LoRA, VAE, or a separate model component.
     validations:
       required: true
   - type: textarea
     id: conversion
     attributes:
-      label: Which format and settings did you choose?
-      description: If the format you wanted never appeared, tell us which one you expected. If you cannot remember a setting, say so.
+      label: Which export format and method?
+      description: Give the format you need and the conversion method you tried. If the format was missing, copy the reason from Unavailable formats if you see one.
+      placeholder: INT8 ConvRot with Direct conversion, or FP16 safetensors
+    validations:
+      required: true
+  - type: input
+    id: destination
+    attributes:
+      label: What should read the export?
+      description: Name the destination app or library, its version, and the loader or import option if known.
+      placeholder: ComfyUI with Load Diffusion Model, or InvokeAI with Model Manager
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
-      label: What happened?
-      description: Include the error if one appeared. If the converted copy failed in another app, tell us that app's name and version and which loader you used.
+      label: Where did you get stuck?
+      description: Describe the failed step and include the exact error, or explain what is missing for a new request.
     validations:
       required: true
   - type: input
     id: hardware
     attributes:
-      label: Windows version and graphics card, if known
-      description: These details help with graphics-memory and speed problems.
+      label: Computer details
+      description: Optional. For speed or memory problems, add your graphics card, how much graphics memory it has, and which device you chose for conversion.
