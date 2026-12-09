@@ -1,27 +1,45 @@
 name: Report a problem
-description: Report a reproducible problem with TensorLathe or its website.
+description: The app, download, or website failed in a way you can describe.
 body:
-  - type: input
-    id: version
+  - type: markdown
     attributes:
-      label: Version or affected URL
+      value: |
+        Use [GitHub Discussions](https://github.com/chriscollins500/tensorlathe/discussions) for help or questions. This issue is public, so remove credentials, private links, and personal file paths from anything you share.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did the problem happen?
+      options:
+        - Downloading or opening TensorLathe
+        - Opening a model or starting a conversion
+        - Saving or using the converted file
+        - Using the website
+        - Somewhere else in TensorLathe
     validations:
       required: true
   - type: input
-    id: environment
+    id: version
     attributes:
-      label: Windows version, GPU, and backend for conversion issues
-      placeholder: Windows 11, RTX 3090, CUDA
+      label: Release or website address
+      description: Use the release name from GitHub, the filename you downloaded, or the address of the affected page.
+    validations:
+      required: true
   - type: textarea
     id: steps
     attributes:
-      label: Steps to reproduce
-      description: For conversions, include the source format, target format, and settings. Use public or synthetic examples and omit personal data, credentials, and local paths.
+      label: What did you do?
+      description: Describe what you clicked and in what order so someone can try the same steps.
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
-      label: Expected and observed results
+      label: What did you expect, and what happened instead?
+      description: Add the error message or a cropped screenshot if it helps.
     validations:
       required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows version, computer, or browser
+      description: Include any details you know that might affect the result.

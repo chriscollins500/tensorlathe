@@ -1,15 +1,17 @@
 name: Improve the documentation
-description: Point out a broken link, incorrect example, or missing instruction.
+description: A guide is hard to follow, missing a step, or has a broken link.
 body:
   - type: input
     id: page
     attributes:
-      label: Page or section
+      label: Which page or section?
+      description: Paste the address or name the page and heading.
     validations:
       required: true
   - type: textarea
     id: request
     attributes:
-      label: Suggested correction
+      label: What were you trying to do, and where did you get stuck?
+      description: Suggest a correction if you have one.
     validations:
       required: true

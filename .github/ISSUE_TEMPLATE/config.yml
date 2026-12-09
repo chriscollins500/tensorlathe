@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: https://github.com/chriscollins500/tensorlathe/discussions
+    about: Ask about getting started, choosing a format, or using your converted model.
+  - name: Read the step-by-step guides
+    url: https://github.com/chriscollins500/tensorlathe/wiki
+    about: Find setup instructions, compatibility details, and help with common problems.
+  - name: Report a vulnerability privately
+    url: https://github.com/chriscollins500/tensorlathe/security/policy
+    about: Follow the security policy to keep sensitive details out of public issues.

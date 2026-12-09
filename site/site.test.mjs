@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { buildSite, siteIdentity, verifyRelease } from './build.mjs';
+import { buildSite, siteAssets, siteIdentity, verifyRelease } from './build.mjs';
 import { verifySite } from './verify.mjs';
 
 const project = siteIdentity('test-owner/tensorlathe');
@@ -25,6 +25,7 @@ function stubRelease(fields = {}, assetFields = {}) {
 
 test('recognizes both project and account Pages roots', () => {
   assert.equal(project.basePath, '/tensorlathe/');
+  assert.equal(project.wikiUrl, 'https://github.com/test-owner/tensorlathe/wiki');
   assert.equal(siteIdentity('OWNER/owner.github.io').basePath, '/');
   assert.throws(() => siteIdentity('owner/..'), /valid GitHub/);
 });
@@ -65,10 +66,26 @@ test('requires both installer digests and matching public release assets', async
   const out = join(fixture, 'site');
   await buildSite({ out, repository: project.repository, releaseFile });
   const html = await readFile(join(out, 'index.html'), 'utf8');
-  assert.match(html, /TensorLathe-windows-x64-setup\.exe">Setup EXE/);
+  assert.match(html, /TensorLathe-windows-x64-setup\.exe">Download setup EXE/);
   assert.match(html, /TensorLathe-windows-x64\.msi">Windows Installer \(MSI\)/);
   assert.match(html, /TensorLathe-windows-x64\.zip">Portable ZIP/);
-  assert.equal((await verifySite({ dir: out })).verifiedFiles, 5);
+  assert.equal((await verifySite({ dir: out })).verifiedFiles, siteAssets.length + 2);
+});
+
+test('the ZIP-only preview gives Windows setup instructions and no installer links', async (t) => {
+  const scratch = resolve('.scratch');
+  await mkdir(scratch, { recursive: true });
+  const fixture = await mkdtemp(join(scratch, 'pages-zip-only-'));
+  const releaseFile = join(fixture, 'release.json');
+  await writeFile(releaseFile, JSON.stringify(metadata));
+  t.mock.method(globalThis, 'fetch', stubRelease());
+  const out = join(fixture, 'site');
+  await buildSite({ out, repository: project.repository, releaseFile });
+  const html = await readFile(join(out, 'index.html'), 'utf8');
+  assert.match(html, /extract all/i);
+  assert.match(html, /TensorLathe-windows-x64\.zip">Download ZIP/);
+  assert.doesNotMatch(html, /releases\/download\/[^"\s]+\.(?:exe|msi)/i);
+  await verifySite({ dir: out });
 });
 
 test('build without release metadata passes verification and detects changed bytes', async () => {
@@ -77,8 +94,14 @@ test('build without release metadata passes verification and detects changed byt
   const out = await mkdtemp(join(scratch, 'pages-test-'));
   const result = await buildSite({ out, repository: project.repository });
   assert.equal(result.release, undefined);
-  assert.doesNotMatch(await readFile(join(out, 'index.html'), 'utf8'), /releases\/download/);
-  assert.equal((await verifySite({ dir: out })).verifiedFiles, 5);
+  const html = await readFile(join(out, 'index.html'), 'utf8');
+  assert.doesNotMatch(html, /releases\/download/);
+  assert.match(html, /\/wiki\/Getting-Started/);
+  assert.match(html, /<video controls [^>]*poster="assets\/workbench\.webp"/);
+  assert.match(html, /src="assets\/walkthrough\.webm" type="video\/webm"\s*>\s*<source src="assets\/walkthrough\.mp4" type="video\/mp4"/);
+  assert.match(html, /property="og:image" content="https:\/\/test-owner\.github\.io\/tensorlathe\/assets\/share\.png"/);
+  assert.doesNotMatch(html, /<video[^>]+autoplay/);
+  assert.equal((await verifySite({ dir: out })).verifiedFiles, siteAssets.length + 2);
   await writeFile(join(out, 'assets', 'site.css'), 'body { display: none; }');
   await assert.rejects(verifySite({ dir: out }), /matches deployment digest/);
 });

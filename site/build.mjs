@@ -12,6 +12,16 @@ const windowsInstallers = {
   'TensorLathe-windows-x64-setup.exe': 'Setup EXE',
   'TensorLathe-windows-x64.msi': 'Windows Installer (MSI)',
 };
+export const siteAssets = Object.freeze([
+  'assets/hero.webp',
+  'assets/share.png',
+  'assets/site.css',
+  'assets/space-grotesk-latin.woff2',
+  'assets/space-grotesk-OFL.txt',
+  'assets/walkthrough.mp4',
+  'assets/walkthrough.webm',
+  'assets/workbench.webp',
+]);
 
 export function digest(data) {
   return createHash('sha256').update(data).digest('hex');
@@ -31,6 +41,7 @@ export function siteIdentity(repository) {
   return {
     repository,
     repoUrl: `https://github.com/${repository}`,
+    wikiUrl: `https://github.com/${repository}/wiki`,
     siteUrl: `https://${owner.toLowerCase()}.github.io${basePath}`,
     basePath,
   };
@@ -85,41 +96,56 @@ function render(template, fields) {
   });
 }
 
+function downloadFields(release, repoUrl) {
+  const arrow = '<span aria-hidden="true">↓</span>';
+  if (!release) {
+    return {
+      heroAction: '<a class="button" href="#downloads">See Windows downloads</a>',
+      releaseCard: `<div class="release-card"><h3>Windows preview</h3>
+        <p>See GitHub for available downloads and release notes.</p>
+        <a class="button" href="${repoUrl}/releases">View releases <span aria-hidden="true">↗</span></a></div>`,
+      signingStatus: 'See the release notes for the signing status of each download.',
+    };
+  }
+
+  const setup = release.installers?.['TensorLathe-windows-x64-setup.exe'];
+  const msi = release.installers?.['TensorLathe-windows-x64.msi'];
+  const zipUrl = escapeHtml(release.downloadUrl);
+  const primaryUrl = setup ? escapeHtml(setup.downloadUrl) : zipUrl;
+  const releaseTag = escapeHtml(release.tag);
+  const title = setup ? 'Windows installer' : 'Portable Windows preview';
+  const instructions = setup
+    ? 'Run the installer, then open TensorLathe from the Start menu.'
+    : 'Right-click the downloaded ZIP and choose Extract All. Then open ModelFormatConverter.exe in the extracted folder.';
+  const alternatives = msi
+    ? `<ul class="release-alternatives"><li><a href="${escapeHtml(msi.downloadUrl)}">${windowsInstallers['TensorLathe-windows-x64.msi']}</a></li>
+       <li><a href="${zipUrl}">Portable ZIP</a></li></ul>`
+    : '';
+  return {
+    heroAction: `<a class="button" href="${primaryUrl}">Download for Windows ${arrow}</a>`,
+    releaseCard: `<div class="release-card">
+        <span class="release-tag">${releaseTag}</span><h3>${title}</h3><p>${instructions}</p>
+        <a class="button" href="${primaryUrl}">${setup ? 'Download setup EXE' : 'Download ZIP'} ${arrow}</a>
+        ${alternatives}
+        <p class="review-note"><a href="${repoUrl}/releases/tag/${releaseTag}">View release notes and checksums</a></p>
+      </div>`,
+    signingStatus: setup
+      ? 'The Windows installers and TensorLathe binaries are signed through SignPath.io, with a certificate from SignPath Foundation.'
+      : 'The current preview does not have a Windows signature. GitHub records the build that produced the download. SignPath Foundation signing is pending approval.',
+  };
+}
+
 export async function buildSite({ out, repository, releaseFile }) {
   const project = JSON.parse(await readFile(join(source, 'project.json'), 'utf8'));
   const identity = siteIdentity(repository ?? process.env.GITHUB_REPOSITORY ?? project.repository);
   const release = releaseFile && await verifyRelease(JSON.parse(await readFile(releaseFile, 'utf8')), identity, project.windowsAsset);
   const fields = Object.fromEntries(Object.entries({ ...identity, name: project.name }).map(([key, value]) => [key, escapeHtml(value)]));
-  const verifyCommand = `gh attestation verify ${project.windowsAsset} -R ${identity.repository}` +
-    ` --signer-workflow ${identity.repository}/.github/workflows/windows-preview.yml` + (release ? ` --source-ref refs/tags/${release.tag}` : '');
-  const firstInstaller = release?.installers?.['TensorLathe-windows-x64-setup.exe'];
-  fields.verifyCommand = escapeHtml(verifyCommand);
-  fields.heroAction = release
-    ? `<a class="button primary" href="${escapeHtml(firstInstaller?.downloadUrl ?? release.downloadUrl)}">Download Windows x64</a>`
-    : '<a class="button primary" href="#get-started">View Windows setup</a>';
-  fields.installerOptions = release?.installers
-    ? `<p><strong>${escapeHtml(release.tag)}</strong></p>
-            <p>Both installers set up TensorLathe for your Windows account. They use the same installation and uninstall entry.</p>
-            <ul>${Object.entries(release.installers).map(([name, item]) =>
-              `<li><a href="${escapeHtml(item.downloadUrl)}">${escapeHtml(windowsInstallers[name])}</a></li>`).join('')}</ul>
-            <p><a href="${fields.repoUrl}/releases/tag/${escapeHtml(release.tag)}">Installer checksums and release notes</a></p>`
-    : '';
-  fields.signingStatus = firstInstaller
-    ? 'The current Windows installers and TensorLathe binaries are signed. Free code signing is provided by SignPath.io, with a certificate from SignPath Foundation.'
-    : 'The current Windows preview is Authenticode unsigned. TensorLathe is preparing to use SignPath.io for free code signing with a certificate from SignPath Foundation, subject to approval.';
-  fields.startWindows = firstInstaller
-    ? 'Run either installer and open TensorLathe from Start. If you choose the portable ZIP, extract it and open <code>ModelFormatConverter.exe</code>.'
-    : 'Extract the Windows ZIP. Keep the extracted folders together and open <code>ModelFormatConverter.exe</code>.';
-  fields.releaseCard = release
-    ? `<p><a href="${escapeHtml(release.downloadUrl)}">${firstInstaller ? 'Portable ZIP' : `Download ${escapeHtml(release.tag)} for Windows x64`}</a></p>\n            <p>SHA-256 <code>${escapeHtml(release.checksum)}</code></p>`
-    : `<p>The public ZIP is pending release. For published assets and notes, visit <a href="${fields.repoUrl}/releases">GitHub Releases</a>.</p>`;
+  Object.assign(fields, downloadFields(release, fields.repoUrl));
 
   const files = {
     'index.html': render(await readFile(join(source, 'index.html'), 'utf8'), fields),
     '404.html': render(await readFile(join(source, '404.html'), 'utf8'), fields),
-    'assets/benchmark.js': await readFile(join(source, 'assets/benchmark.js')),
-    'assets/site.css': await readFile(join(source, 'assets/site.css')),
-    'assets/workbench.webp': await readFile(join(source, 'assets/workbench.webp')),
+    ...Object.fromEntries(await Promise.all(siteAssets.map(async path => [path, await readFile(join(source, path))]))),
   };
   const manifest = {
     schema: 1,
