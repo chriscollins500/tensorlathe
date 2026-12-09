@@ -42,6 +42,13 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./eng/Build.ps1 -PublicPreview -Tests
+      - name: Exercise Windows signing gates
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $preview = @(Get-ChildItem -LiteralPath artifacts -File -Filter 'TensorLathe-windows-x64-preview-*.zip')
+          if ($preview.Count -ne 1) { throw 'Expected one Windows preview fixture.' }
+          ./tests/Test-WindowsPreviewSigning.ps1 -UnsignedArchive $preview[0].FullName
 
   dependency-review:
     name: Review dependencies

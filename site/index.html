@@ -133,6 +133,7 @@
           <div class="release-card" id="downloads" aria-labelledby="download-title">
             <h3 id="download-title">Windows x64 download</h3>
             {{releaseCard}}
+            <p><a href="#code-signing-policy">Code signing policy</a></p>
             <p><a href="https://dotnet.microsoft.com/en-us/download/dotnet/10.0">Get .NET Desktop Runtime 10 <span aria-hidden="true">↗</span></a></p>
             <p><a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download">Get WebView2 Runtime <span aria-hidden="true">↗</span></a></p>
           </div>
@@ -174,8 +175,10 @@
         </div>
         <div id="code-signing-policy">
           <h3>Code signing policy</h3>
-          <p>The initial Windows preview is unsigned. The project plans to apply for Authenticode signing through SignPath Foundation. Published release notes will identify the signer once a signed build is available.</p>
-          <p>Model conversion takes place locally. Online downloads contact the source you select. Integration services use the permissions and working directories you configure.</p>
+          <p>The current Windows preview is Authenticode unsigned. TensorLathe is preparing to use SignPath.io for free code signing with certificates issued to SignPath Foundation, subject to approval. Future signed releases will identify the signer in their release notes.</p>
+          <p><a href="{{repoUrl}}/blob/HEAD/docs/CODE_SIGNING.md">Review the signing workflow and maintainer roles</a>.</p>
+          <h3 id="privacy">Privacy</h3>
+          <p>TensorLathe processes model weights and conversion receipts on your computer. When you request a model download, the app contacts your selected provider. The application does not collect telemetry or send crash reports. See the <a href="{{repoUrl}}/blob/HEAD/docs/CODE_SIGNING.md#privacy">privacy policy</a> for the site and integrations.</p>
         </div>
       </section>
     </div>
