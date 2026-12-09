@@ -14,13 +14,13 @@ concurrency:
 jobs:
   verify:
     name: Verify (${{ matrix.runner }})
-    if: github.event.repository.visibility == 'public' && toJSON(github.event.repository.private) == 'false' && (github.base_ref == github.event.repository.default_branch || github.ref_name == github.event.repository.default_branch)
+    if: github.event.repository.private == false && (github.base_ref == github.event.repository.default_branch || github.ref_name == github.event.repository.default_branch)
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, windows-latest]
+        runner: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 8
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -31,12 +31,21 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - run: npm test
-      - run: npm run site:build
+      - run: node --test site/site.test.mjs scripts/github.test.mjs
+      - run: node site/build.mjs --out .scratch/template-site
+      - run: node site/verify.mjs --dir .scratch/template-site
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        if: runner.os == 'Windows'
+        with:
+          global-json-file: global.json
+      - name: Build the Windows preview and run engine tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./eng/Build.ps1 -PublicPreview -Tests
 
   dependency-review:
     name: Review dependencies
-    if: github.event.repository.visibility == 'public' && toJSON(github.event.repository.private) == 'false' && github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch
+    if: github.event.repository.private == false && github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

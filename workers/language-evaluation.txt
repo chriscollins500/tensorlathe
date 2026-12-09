@@ -1,0 +1,35 @@
+The maintenance crew arrived at the reservoir on Wednesday. They had expected to inspect a gate, but the boat was still tied at the far end. Two crew members walked along the service road while the others checked the logbook in the shed. The afternoon measurement agreed with the morning reading within a centimeter. Next month the crew will take the same reading at several times of day.
+
+A student wrote three versions of the same sentence. In the first she added detail about when the meeting began. In the second she replaced a vague verb with the action that appeared in the minutes. In the third she removed a repeated phrase. Her teacher asked which edit mattered most to someone who had missed the meeting, and she defended her answer with examples.
+
+To find a bus that leaves after noon, read the departure column from top to bottom. A footnote marks buses that stop at the station instead of continuing to the airport. The route map uses solid lines for regular stops and dashed lines for request stops. If a printed timetable and the station board disagree, check the date printed at the bottom of the timetable.
+
+Question: A shop sells 18 pencils in equal bags of six. How many bags does it sell?
+Answer: It sells three bags because 18 divided by six is three.
+Question: Put these values in increasing order: 4, -3, 0, 3.
+Answer: -3, 0, 3, 4.
+Question: If water runs into a tank at three liters per minute for five minutes, how much water enters?
+Answer: Fifteen liters enter the tank.
+
+Marisol encontró las llaves debajo del periódico. Había buscado en los bolsillos y en la bolsa durante veinte minutos. Dejó una nota en la mesa para que su hermana supiera dónde estaban. Antes de cerrar la puerta, volvió a comprobar que llevaba el billete.
+
+Le chemin longe une rivière peu profonde. Après la passerelle, il monte entre deux rangées de pierres. Au mois de mai, les bruits du village arrivent jusqu'au sommet. En hiver, les visiteurs suivent les marques rouges peintes sur les poteaux car la neige cache les marches.
+
+def first_nonempty(lines):
+    for line in lines:
+        value = line.strip()
+        if value:
+            return value
+    return None
+
+When introducing a new search index, record how long the ordinary queries take and how much space the database uses. Create the index on a copy with the same data, then repeat each query several times. Report the median as well as the slowest result. Measure how long common inserts take, since an index that improves lookup may increase the cost of writing.
+
+Brass can turn dull as it reacts with the air. Conservators sometimes leave the surface alone because polishing would remove marks that help date the piece. A display label can explain why a dull edge belongs next to a brighter area. Before settling on a treatment, the conservator photographs the object, examines earlier records, and tests for residue on a small hidden surface.
+
+The tent was pitched with its door toward the field. A thunderstorm came from the east, where the hillside hid the first clouds. The family moved the lantern to the center and put their shoes under the bench. By the time the rain reached them, they were passing a book around and making up lines for the missing page.
+
+In early spring the pipes may carry fine sediment. An operator takes water samples from the inlet and the return line, labels them with the hour, and sends them to the lab in the same cooler. The results are compared with earlier samples from dry weather. If the change appears only during heavy rain, the next inspection should check the cover over the intake.
+
+A useful map identifies what the reader can measure from it. Add a scale if you expect readers to estimate distance. Use a legend for recurring symbols and leave enough space to distinguish close points. If marks overlap, a separate view of the crowded area may help. Read the printed copy at the final size before publishing it.
+
+One person read the street names. A second marked the turns on a tablet. Halfway through the survey their results began to differ because a lane had two local names. They photographed the signs and wrote down which name each nearby house used. Their supervisor kept both names in the record and added a note about who used each name.

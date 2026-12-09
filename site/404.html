@@ -3,21 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Page unavailable – {{title}}</title>
-  <link rel="stylesheet" href="{{prefix}}assets/site.css">
+  <title>Page not found | {{name}}</title>
+  <link rel="stylesheet" href="{{basePath}}assets/site.css">
 </head>
-<body>
-  <a class="skip" href="#main">Skip to content</a>
-  <header class="masthead"><a href="{{prefix}}">{{title}}</a></header>
-  <main id="main" tabindex="-1">
-    <section class="hero" aria-labelledby="title">
-      <h1 id="title">Page unavailable</h1>
-      <p>Use the project home or the GitHub repository to find what you need.</p>
-      <div class="actions">
-        <a class="primary" href="{{prefix}}">Project home</a>
-        <a class="secondary" href="{{repoUrl}}">View source</a>
-      </div>
-    </section>
+<body class="error-page">
+  <main class="container">
+    <p class="label">{{name}}</p>
+    <h1>Page not found</h1>
+    <p>Find the Windows preview, compatibility notes, and release verification on the project home page.</p>
+    <a class="button primary" href="{{basePath}}">Project home</a>
   </main>
 </body>
 </html>

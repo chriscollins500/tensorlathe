@@ -5,19 +5,13 @@
   "bypass_actors": [],
   "conditions": {
     "ref_name": {
-      "include": [
-        "~DEFAULT_BRANCH"
-      ],
+      "include": ["~DEFAULT_BRANCH"],
       "exclude": []
     }
   },
   "rules": [
-    {
-      "type": "deletion"
-    },
-    {
-      "type": "non_fast_forward"
-    },
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
     {
       "type": "pull_request",
       "parameters": {
@@ -26,11 +20,7 @@
         "require_code_owner_review": false,
         "require_last_push_approval": false,
         "required_review_thread_resolution": true,
-        "allowed_merge_methods": [
-          "squash",
-          "merge",
-          "rebase"
-        ]
+        "allowed_merge_methods": ["squash", "merge", "rebase"]
       }
     },
     {
@@ -39,26 +29,13 @@
         "strict_required_status_checks_policy": true,
         "do_not_enforce_on_create": false,
         "required_status_checks": [
-          {
-            "context": "Verify (ubuntu-24.04)",
-            "integration_id": 15368
-          },
-          {
-            "context": "Verify (windows-latest)",
-            "integration_id": 15368
-          },
-          {
-            "context": "Review dependencies",
-            "integration_id": 15368
-          },
-          {
-            "context": "CodeQL (javascript-typescript)",
-            "integration_id": 15368
-          },
-          {
-            "context": "CodeQL (actions)",
-            "integration_id": 15368
-          }
+          { "context": "Verify (ubuntu-24.04)", "integration_id": 15368 },
+          { "context": "Verify (windows-2025)", "integration_id": 15368 },
+          { "context": "Review dependencies", "integration_id": 15368 },
+          { "context": "CodeQL (javascript-typescript)", "integration_id": 15368 },
+          { "context": "CodeQL (actions)", "integration_id": 15368 },
+          { "context": "CodeQL (python)", "integration_id": 15368 },
+          { "context": "CodeQL (csharp)", "integration_id": 15368 }
         ]
       }
     },

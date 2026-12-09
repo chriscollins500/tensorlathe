@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { siteIdentity } from '../site/build.mjs';
 import { readBounded } from './http.mjs';
-import { repositoryIdentity } from './project.mjs';
 
 const sha = /^[a-f0-9]{40}$/u;
 const levels = new Set(['low', 'moderate', 'high', 'critical']);
@@ -9,7 +9,7 @@ const advisoryId = /^GHSA-(?:[0-9a-z]{4}-){2}[0-9a-z]{4}$/iu;
 const pageLimit = 10;
 
 export async function reviewDependencies({ repository, base, head, token }, request = fetch, wait = delay) {
-  const { repository: name } = repositoryIdentity(repository);
+  const { repository: name } = siteIdentity(repository ?? '');
   if (!sha.test(base ?? '') || !sha.test(head ?? '')) throw new Error('Dependency review requires exact PR commit SHAs.');
   const endpoint = 'https://api.github.com/repos/' + name + '/dependency-graph/compare/' + base + '...' + head;
   const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10' };
