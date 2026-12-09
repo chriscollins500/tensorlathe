@@ -186,7 +186,7 @@ try {
             throw "Installer acceptance returned $($process.ExitCode) under the disposable user."
         }
         $result = Get-Content -LiteralPath $childReport -Raw | ConvertFrom-Json
-        if (!$result.passed -or $result.installerTests.Count -ne 2 -or $result.administratorMembershipPresent -or
+        if (!$result.passed -or $result.installerTests.Count -ne 4 -or $result.administratorMembershipPresent -or
             $result.tokenIntegrity -cne 'Medium') {
             throw 'The hosted child did not prove both installers under a standard-user token.'
         }

@@ -16,6 +16,7 @@ typedef UINT (WINAPI *InstallMsi)(LPCWSTR, LPCWSTR);
 
 struct SetupOptions {
     BOOL quiet;
+    const wchar_t *desktopShortcut;
     const wchar_t *folder;
     const wchar_t *log;
 };
@@ -28,6 +29,10 @@ static BOOL ParseOptions(const wchar_t *const *args, int count, struct SetupOpti
             /* Reboots are always suppressed. Accept the familiar installer option. */
         } else if (!_wcsicmp(args[i], L"/log") && !options->log && i + 1 < count) {
             options->log = args[++i];
+        } else if (!_wcsicmp(args[i], L"/desktopshortcut") && !options->desktopShortcut) {
+            options->desktopShortcut = L" INSTALLDESKTOPSHORTCUT=1";
+        } else if (!_wcsicmp(args[i], L"/nodesktopshortcut") && !options->desktopShortcut) {
+            options->desktopShortcut = L" INSTALLDESKTOPSHORTCUT=0";
         } else if (!_wcsnicmp(args[i], L"INSTALLFOLDER=", 14) && !options->folder) {
             options->folder = args[i] + 14;
             if (!options->folder[0] || wcschr(options->folder, L'"')) {
@@ -90,9 +95,11 @@ static UINT RunInstaller(HINSTANCE instance, const struct SetupOptions *options)
     InstallMsi install = (InstallMsi)GetProcAddress(library, "MsiInstallProductW");
 #pragma warning(pop)
     wchar_t properties[MAX_PATH + 80] = L"REBOOT=ReallySuppress";
-    if (options->folder &&
-        FAILED(StringCchPrintfW(properties, ARRAYSIZE(properties),
-            L"REBOOT=ReallySuppress INSTALLFOLDER=\"%s\"", options->folder))) {
+    if ((options->folder &&
+         FAILED(StringCchPrintfW(properties, ARRAYSIZE(properties),
+            L"REBOOT=ReallySuppress INSTALLFOLDER=\"%s\"", options->folder))) ||
+        (options->desktopShortcut &&
+         FAILED(StringCchCatW(properties, ARRAYSIZE(properties), options->desktopShortcut)))) {
         FreeLibrary(library);
         return ERROR_INVALID_PARAMETER;
     }
@@ -135,7 +142,8 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE previous, _In_ P
     struct SetupOptions options = {0};
     if (!ParseOptions((const wchar_t *const *)args, count, &options)) {
         if (!options.quiet) {
-            MessageBoxW(NULL, L"Supported options: /quiet /norestart /log <path> INSTALLFOLDER=<path>",
+            MessageBoxW(NULL, L"Supported options: /quiet /norestart /log <path> INSTALLFOLDER=<path>\n"
+                        L"Use /desktopshortcut or /nodesktopshortcut to set your desktop shortcut preference.",
                         L"TensorLathe Setup", MB_OK | MB_ICONINFORMATION);
         }
         LocalFree(args);

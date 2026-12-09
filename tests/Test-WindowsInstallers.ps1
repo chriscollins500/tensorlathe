@@ -25,6 +25,7 @@ if ($RequireNonAdminAccount) {
     $profilePrefix = [IO.Path]::TrimEndingDirectorySeparator($profile) + [IO.Path]::DirectorySeparatorChar
     foreach ($folder in $env:APPDATA, $env:LOCALAPPDATA, $env:TEMP, $env:TMP,
         [Environment]::GetFolderPath('LocalApplicationData', 'DoNotVerify'),
+        [Environment]::GetFolderPath('DesktopDirectory', 'DoNotVerify'),
         [Environment]::GetFolderPath('Programs', 'DoNotVerify')) {
         if (!$folder -or !([IO.Path]::GetFullPath($folder)).StartsWith($profilePrefix, [StringComparison]::OrdinalIgnoreCase)) {
             throw 'The child inherited an app-data, Start menu or temporary directory outside its own profile.'
@@ -43,8 +44,10 @@ if ((Test-Path -LiteralPath $report) -or (Test-Path -LiteralPath $logs)) {
 
 $installRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData', 'DoNotVerify')) 'Programs/TensorLathe'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs', 'DoNotVerify')) 'TensorLathe.lnk'
+$desktopShortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory', 'DoNotVerify')) 'TensorLathe.lnk'
 $machineInstallRoot = Join-Path ([Environment]::GetFolderPath('ProgramFiles', 'DoNotVerify')) 'TensorLathe'
 $machineShortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms', 'DoNotVerify')) 'TensorLathe.lnk'
+$machineDesktopShortcut = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory', 'DoNotVerify')) 'TensorLathe.lnk'
 $msiexec = Join-Path $env:SystemRoot 'System32/msiexec.exe'
 $installerKey = 'Software\TensorLathe\Installer'
 $policyKey = 'Software\Policies\Microsoft\Windows\Installer'
@@ -166,7 +169,7 @@ function Get-ExpectedPayload {
     return ,$expected
 }
 
-function Assert-InstalledPayload($Expected) {
+function Assert-InstalledPayload($Expected, [bool] $ExpectDesktopShortcut = $false) {
     if (!(Test-Path -LiteralPath $installRoot -PathType Container)) { throw 'The per-user application directory was not created.' }
     if ((Get-Item -LiteralPath $installRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw 'The per-user application directory is a reparse point.'
@@ -186,14 +189,21 @@ function Assert-InstalledPayload($Expected) {
         }
     }
     if (!(Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'The current user is missing the Start menu shortcut.' }
+    if ((Test-Path -LiteralPath $desktopShortcut -PathType Leaf) -ne $ExpectDesktopShortcut) {
+        throw 'The current-user desktop shortcut did not match the installer option.'
+    }
+    $shortcuts = @($shortcut)
+    if ($ExpectDesktopShortcut) { $shortcuts += $desktopShortcut }
     $shell = New-Object -ComObject WScript.Shell
     try {
-        $link = $shell.CreateShortcut($shortcut)
-        try {
-            if ($link.TargetPath -ine (Join-Path $installRoot 'ModelFormatConverter.exe')) {
-                throw 'The Start menu shortcut does not target the installed TensorLathe executable.'
-            }
-        } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($link) }
+        foreach ($path in $shortcuts) {
+            $link = $shell.CreateShortcut($path)
+            try {
+                if ($link.TargetPath -ine (Join-Path $installRoot 'ModelFormatConverter.exe')) {
+                    throw 'A shortcut does not target the installed TensorLathe executable.'
+                }
+            } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($link) }
+        }
     } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) }
 }
 
@@ -208,6 +218,7 @@ function Assert-NoMachineInstall([string] $CurrentUserProduct) {
         uninstall = $unexpectedUninstall
         installDirectory = Test-Path -LiteralPath $machineInstallRoot
         shortcut = Test-Path -LiteralPath $machineShortcut
+        desktopShortcut = Test-Path -LiteralPath $machineDesktopShortcut
         services = @(Get-TensorLatheServices | Select-Object -ExpandProperty Name)
         registryMarker = [Microsoft.Win32.Registry]::GetValue("HKEY_LOCAL_MACHINE\$installerKey", 'StartMenuShortcut', $null)
     }
@@ -243,6 +254,7 @@ function Assert-InstalledCli([string] $Format) {
 
 function Assert-CleanLocalInstall {
     if ((Get-UninstallEntries 'CurrentUser') -or (Test-Path -LiteralPath $installRoot) -or (Test-Path -LiteralPath $shortcut) -or
+        (Test-Path -LiteralPath $desktopShortcut) -or
         [Microsoft.Win32.Registry]::GetValue("HKEY_CURRENT_USER\$installerKey", 'StartMenuShortcut', $null)) {
         throw 'TensorLathe is already present, or uninstall did not remove its files, shortcut and registration.'
     }
@@ -269,13 +281,25 @@ foreach ($context in 1, 2, 4) {
 
 $evidence = [Collections.Generic.List[object]]::new()
 $machineInstallRejected = $false
+$cases = @(
+    @{Format = 'msi'; Desktop = $false},
+    @{Format = 'exe'; Desktop = $false},
+    @{Format = 'msi'; Desktop = $true},
+    @{Format = 'exe'; Desktop = $true}
+)
 try {
-    foreach ($format in 'msi', 'exe') {
+    foreach ($case in $cases) {
+        $format = $case.Format
+        $name = if ($case.Desktop) { "$format-desktop" } else { $format }
         try {
             if ($format -eq 'msi') {
-                Invoke-Installer $msiexec @('/i', $msi, '/qn', '/norestart', '/L*v', (Join-Path $logs 'msi-install.log')) 'MSI install'
+                $arguments = @('/i', $msi, '/qn', '/norestart', '/L*v', (Join-Path $logs "$name-install.log"))
+                if ($case.Desktop) { $arguments += 'INSTALLDESKTOPSHORTCUT=1' }
+                Invoke-Installer $msiexec $arguments "$name install"
             } else {
-                Invoke-Installer $setup @('/quiet') 'EXE install'
+                $arguments = @('/quiet', '/log', (Join-Path $logs "$name-install.log"))
+                if ($case.Desktop) { $arguments += '/desktopshortcut' }
+                Invoke-Installer $setup $arguments "$name install"
             }
             if ([TensorLatheInstallerState]::Read($productCode, 2) -ne '5' -or
                 [TensorLatheInstallerState]::Read($productCode, 2, 'ProductName') -cne 'TensorLathe' -or
@@ -287,11 +311,11 @@ try {
                 throw "$format did not create the expected current-user Start menu registration."
             }
             Assert-NoMachineInstall $productCode
-            Assert-InstalledPayload $expected
-            Assert-InstalledCli $format
+            Assert-InstalledPayload $expected $case.Desktop
+            Assert-InstalledCli $name
         } finally {
             if ($null -ne [TensorLatheInstallerState]::Read($productCode, 2)) {
-                Invoke-Installer $msiexec @('/x', $productCode, '/qn', '/norestart', '/L*v', (Join-Path $logs "$format-uninstall.log")) "$format uninstall"
+                Invoke-Installer $msiexec @('/x', $productCode, '/qn', '/norestart', '/L*v', (Join-Path $logs "$name-uninstall.log")) "$name uninstall"
             }
         }
         Assert-CleanLocalInstall
@@ -299,8 +323,14 @@ try {
         if ($null -ne [TensorLatheInstallerState]::Read($productCode, 2)) {
             throw "The $format uninstall left Windows Installer product state."
         }
-        $evidence.Add([ordered]@{ format = $format; productCode = $productCode; installedPayloadFiles = $expected.Count; uninstalled = $true })
-        Write-Host "PASS $format install and uninstall as a non-elevated Windows user. All $($expected.Count) payload hashes matched."
+        $evidence.Add([ordered]@{
+            format = $format
+            desktopShortcut = $case.Desktop
+            productCode = $productCode
+            installedPayloadFiles = $expected.Count
+            uninstalled = $true
+        })
+        Write-Host "PASS $name install and uninstall as a non-elevated Windows user. All $($expected.Count) payload hashes matched."
     }
     $machineLog = Join-Path $logs 'msi-machine-install-rejected.log'
     Invoke-Installer $msiexec @('/i', $msi, 'ALLUSERS=1', '/qn', '/norestart', '/L*v', $machineLog) 'MSI machine-wide request' 1603
@@ -319,7 +349,7 @@ try {
 } finally {
     [ordered]@{
         schema = 1
-        passed = $evidence.Count -eq 2 -and $machineInstallRejected
+        passed = $evidence.Count -eq $cases.Count -and $machineInstallRejected
         operatingSystem = [Environment]::OSVersion.Version.ToString()
         tokenIntegrity = 'Medium'
         administratorMembershipPresent = $hasAdminGroup
