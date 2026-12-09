@@ -1,28 +1,28 @@
-name: Publish project website
+name: Publish TensorLathe website
 
 on:
+  pull_request:
   push:
-    branches: ['**']
+    branches: [main]
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: github-pages
+  group: tensorlathe-pages-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build website for publication
-    if: github.event.repository.visibility == 'public' && toJSON(github.event.repository.private) == 'false' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
       contents: read
+      attestations: read
       pages: read
     outputs:
+      manifest_sha256: ${{ steps.site.outputs.manifest_sha256 }}
       ready: ${{ steps.pages.outputs.ready }}
-      manifest_sha256: ${{ steps.build.outputs.manifest_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,25 +33,51 @@ jobs:
           package-manager-cache: false
       - name: Check the Pages publishing source
         id: pages
+        if: github.event_name != 'pull_request' && github.event.repository.private == false && github.ref_name == github.event.repository.default_branch
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/pages-ready.mjs
-      - name: Test the project before publication
+      - name: Build and test Pages content
+        id: site
+        env:
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch && github.token || '' }}
+        run: |
+          node --test site/site.test.mjs
+          args=(--out dist)
+          if [[ -f site/release.json ]]; then args+=(--release site/release.json); fi
+          node site/build.mjs "${args[@]}"
+          node site/verify.mjs --dir dist
+          printf 'manifest_sha256=%s\n' "$(sha256sum dist/deployment.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Verify any public Windows download before linking it
         if: steps.pages.outputs.ready == 'true'
-        run: npm test
-      - name: Build Pages and record the manifest digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(node -p "require('./dist/deployment.json').release?.tag ?? ''")
+          if [[ -z "$tag" ]]; then exit 0; fi
+          expected=$(node -p "require('./dist/deployment.json').release.checksum")
+          asset=TensorLathe-windows-x64.zip
+          directory="$RUNNER_TEMP/tensorlathe-download"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$directory"
+          printf '%s  %s\n' "$expected" "$directory/$asset" | sha256sum --check
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          gh attestation verify "$directory/$asset" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/windows-preview.yml" \
+            --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: steps.pages.outputs.ready == 'true'
-        id: build
-        run: npm run site:build
-      - name: Upload the verified Pages build
-        if: steps.pages.outputs.ready == 'true'
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.pages.outputs.ready == 'true'
+        with:
+          name: TensorLathe verified site
+          path: dist
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 1
 
   attest:
-    name: Attest Pages manifest
     needs: build
     if: needs.build.outputs.ready == 'true'
     runs-on: ubuntu-24.04
@@ -65,13 +91,11 @@ jobs:
         with:
           subject-name: deployment.json
           subject-digest: sha256:${{ needs.build.outputs.manifest_sha256 }}
-          push-to-registry: false
           create-storage-record: false
+          push-to-registry: false
 
   deploy:
-    name: Deploy to GitHub Pages
     needs: [build, attest]
-    if: needs.build.outputs.ready == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -80,12 +104,13 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deploy
 
   verify:
-    name: Verify published site bytes
     needs: [build, deploy]
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -95,24 +120,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - run: npm run site:build
-      - name: Verify exact files and normal URLs
-        env:
-          EXPECTED_MANIFEST_SHA256: ${{ needs.build.outputs.manifest_sha256 }}
-        run: npm run site:verify
-      - name: Verify the attestation against the exact source and Pages workflow
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: TensorLathe verified site
+          path: dist
+      - name: Verify site provenance and the deployed files
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh attestation verify dist/deployment.json
-          --repo "$GITHUB_REPOSITORY"
-          --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/pages.yml"
-          --source-ref "$GITHUB_REF"
-          --source-digest "$GITHUB_SHA"
-          --deny-self-hosted-runners
+          PAGES_URL: ${{ needs.deploy.outputs.url }}
+          MANIFEST_SHA256: ${{ needs.build.outputs.manifest_sha256 }}
+        run: |
+          printf '%s  dist/deployment.json\n' "$MANIFEST_SHA256" | sha256sum --check
+          for attempt in 1 2 3 4; do
+            if gh attestation verify dist/deployment.json \
+              --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/pages.yml" \
+              --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners &&
+              node site/verify.mjs --url "$PAGES_URL" --dir dist; then
+              exit 0
+            fi
+            if [[ "$attempt" == 4 ]]; then exit 1; fi
+            sleep 10
+          done

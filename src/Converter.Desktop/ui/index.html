@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>TensorLathe</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a href="#work" class="skip">Skip to workspace</a>
+  <header class="app-header">
+    <div class="identity"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><span>TensorLathe</span></div>
+    <nav aria-label="Workspace views">
+      <button class="nav selected" data-view="workbench" aria-pressed="true">Workbench</button>
+      <button class="nav" data-view="results" aria-pressed="false">Results <span id="result-count"></span></button>
+        <button class="nav" data-view="recipes" aria-pressed="false">Recipes</button>
+        <button class="nav" data-view="integration" aria-pressed="false">Integrations</button>
+    </nav>
+    <button id="open" class="button primary">Open model <kbd>Ctrl O</kbd></button>
+  </header>
+  <main id="work" tabindex="-1">
+    <div id="notice" class="notice" role="alert" hidden><span id="notice-text"></span><button type="button" id="clear-notice" aria-label="Dismiss message">×</button></div>
+    <section id="workbench" class="view" aria-labelledby="workbench-title">
+      <div class="view-heading"><h1 id="workbench-title">Workbench</h1><div class="source-actions">
+        <button id="open-folder" class="button quiet">Open shard folder</button>
+        <button id="open-online" class="button quiet">Download model</button>
+        <button id="resume-download" class="button quiet" hidden>Resume download</button>
+      </div></div>
+      <section id="empty" class="empty">
+        <div class="layers" aria-hidden="true"><i></i><i></i><i></i></div>
+        <h2>Start with a source model</h2>
+        <p>Open or drop a checkpoint, LoRA, VAE, or shard index.</p>
+        <button id="empty-open" class="button primary">Choose source</button>
+      </section>
+      <div id="loaded" hidden>
+        <section class="source-strip" aria-labelledby="source-name">
+          <div class="source-title"><p class="field-label">Source model</p><h2 id="source-name"></h2><p id="source-kind" class="secondary"></p><button type="button" class="text-button" id="reload-source" hidden>Reload changed source</button><button type="button" class="text-button" id="merge-shards" hidden>Merge original shards</button><button type="button" class="text-button" id="probe-comfy" hidden>Check ComfyUI model family</button><p id="comfy-match" class="secondary" role="status" hidden></p></div>
+          <dl class="source-summary"><div><dt>Size</dt><dd id="source-size"></dd></div><div><dt>Tensors</dt><dd id="source-tensors"></dd></div><div><dt>Shards</dt><dd id="source-shards"></dd></div></dl>
+        </section>
+        <div class="work-grid">
+          <section class="choices panel" aria-labelledby="targets-title">
+            <div class="panel-head"><h2 id="targets-title">Export options</h2><div class="toggle-group" aria-label="Target selection mode">
+              <button id="exact-mode" aria-pressed="true">Manual</button><button id="gpu-fit-mode" aria-pressed="false">Fit my GPU</button><button id="budget-mode" aria-pressed="false">File size</button>
+            </div></div>
+            <div id="budget-controls" class="budget-row" hidden>
+              <label for="budget">Output limit <span id="budget-caption">GiB</span></label>
+              <input id="budget" type="range" min="0.01" max="24" value="12" step="0.01">
+              <input id="budget-value" aria-label="File-size limit in GiB" type="number" min="0.000001" step="any" value="12">
+            </div>
+            <div id="fit-controls" class="fit-controls" hidden>
+              <label for="vram-budget">GPU memory budget (GiB)<input id="vram-budget" type="number" min="0.25" step="0.25" value="12"></label>
+              <div class="paired"><label for="workload-width">Image width<input id="workload-width" type="number" min="256" max="2048" step="32" value="1024"></label><label for="workload-height">Image height<input id="workload-height" type="number" min="256" max="2048" step="32" value="1024"></label></div>
+              <button class="secondary" id="import-workflow" type="button">Import ComfyUI API workflow</button>
+              <p id="fit-workflow-name" class="secondary" aria-live="polite" hidden></p>
+              <details id="fit-sampling">
+                <summary>Sampler settings</summary>
+                <div class="paired"><label for="fit-steps">Steps<input id="fit-steps" type="number" min="2" max="100" placeholder="Model default"></label><label for="fit-guidance">CFG guidance<input id="fit-guidance" type="number" min="0" max="30" step="any" placeholder="Model default"></label></div>
+                <div class="paired"><label for="fit-sampler">Sampler<input id="fit-sampler" placeholder="Model default" maxlength="48"></label><label for="fit-scheduler">Scheduler<input id="fit-scheduler" placeholder="Model default" maxlength="48"></label></div>
+                <label for="fit-aura-shift">AuraFlow shift for Qwen and Z-Image<input id="fit-aura-shift" type="number" min="0" max="100" step="any" placeholder="Model default"></label>
+                <label for="fit-negative">Negative prompt<input id="fit-negative" maxlength="8192"></label>
+              </details>
+              <label class="fit-retention" for="low-disk-fit"><input type="checkbox" id="low-disk-fit" checked>Use less temporary disk space</label>
+              <p id="fit-recipes" class="secondary" aria-live="polite"></p>
+            </div>
+            <div id="format-controls">
+              <div class="scale-label"><span>Format</span><span>Estimated file size</span></div>
+              <div id="options" class="options"></div>
+              <details id="unavailable"><summary>Unavailable formats <span id="unavailable-count"></span></summary><ul id="unavailable-list"></ul></details>
+            </div>
+          </section>
+          <section class="settings panel" aria-labelledby="recipe-title">
+            <div class="panel-head"><h2 id="recipe-title">Conversion recipe</h2><span id="target-label" class="active-label"></span></div>
+            <div class="recipe-body">
+              <div id="suggestion" class="suggestion" hidden><span id="suggestion-text"></span><button id="use-suggestion" class="text-button">Use</button></div>
+              <form id="intent-form" class="intent" autocomplete="off">
+                <label for="intent">Set a goal</label><div><input id="intent" placeholder="For example, fit under 12 GiB"><button class="button quiet" type="submit">Apply</button></div>
+                <button id="undo-intent" type="button" class="text-button" hidden>Undo applied goal</button>
+              </form>
+              <div class="paired">
+                <label id="depth-setting" for="depth">Search<select id="depth"><option value="Deep">Weight comparison</option><option value="Thorough">Adaptive weight tuning</option><option value="Fidelity">Runtime fidelity</option><option value="Quick">Reference recipe</option></select></label>
+                <label for="device">Conversion device<select id="device"><option value="Auto">Automatic</option><option value="Cpu">CPU</option><option value="Cuda">NVIDIA CUDA</option><option value="Vulkan">Vulkan</option></select></label>
+              </div>
+              <details class="resource-settings"><summary>Resource limits</summary><div class="paired">
+                <label for="cpu-threads">Maximum CPU threads<input id="cpu-threads" type="number" min="1" step="1" placeholder="Automatic"></label>
+                <label id="gpu-limit-setting" for="gpu-devices">Maximum GPUs<input id="gpu-devices" type="number" min="1" step="1" placeholder="Automatic"></label>
+              </div></details>
+              <div id="language-calibration" class="row path-row" hidden>
+                <span id="language-calibration-name" class="secondary">Use the included calibration text</span>
+                <button id="choose-language-calibration" class="text-button">Choose text</button>
+                <button id="clear-language-calibration" class="text-button" hidden>Reset</button>
+              </div>
+              <label id="float-matmul-label" for="float-matmul" class="check-label" hidden>
+                <input type="checkbox" id="float-matmul" aria-describedby="float-matmul-help">
+                <span>Floating-point activations<br><small id="float-matmul-help" class="secondary">Keeps INT8 weights. Can increase generation time and VRAM.</small></span>
+              </label>
+              <label id="requantize-label" for="requantize" class="check-label" hidden><input type="checkbox" id="requantize">Allow a lower-precision export from this quantized source</label>
+              <section id="preserve-precision" aria-labelledby="pins-title" class="pin-box">
+                <div class="row"><h3 id="pins-title">Preserve precision</h3><button class="text-button" id="show-tensors">Find tensors</button></div>
+                <div id="pin-list" class="chips"></div>
+              </section>
+              <div class="output-control">
+                <label for="export-name">Export folder name</label><input id="export-name" maxlength="120" placeholder="Name the output">
+                <div class="row path-row"><span id="parent-path" class="secondary">Choose a destination</span><button id="choose-destination" class="text-button">Browse</button></div>
+              </div>
+              <div id="plan-summary" class="secondary summary" aria-live="polite"></div>
+              <details id="candidate-scores" hidden><summary>Compare candidate weight error</summary><div id="candidate-list"></div></details>
+              <div class="actions"><button class="button primary" id="run" disabled>Convert</button><button id="pause" class="button quiet" hidden>Pause</button><button id="save-recipe" class="button quiet">Save recipe</button></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+    <section id="results" class="view" aria-labelledby="results-title" hidden>
+      <div class="view-heading"><h1 id="results-title">Results</h1></div>
+      <div class="result-grid"><div id="history" aria-label="Export history"></div><div id="result-detail" class="panel result-detail"></div></div>
+    </section>
+    <section id="recipes" class="view" aria-labelledby="recipes-title" hidden>
+      <div class="view-heading"><h1 id="recipes-title">Recipes</h1></div>
+      <div id="recipe-library" class="recipe-library"></div>
+    </section>
+    <section id="integration" class="view" aria-labelledby="integration-title" hidden>
+      <div class="view-heading"><h1 id="integration-title">Integrations</h1><button id="refresh-machine" class="button quiet">Refresh hardware</button></div>
+      <div class="work-grid">
+        <article class="panel integration-panel" aria-labelledby="machine-title">
+          <h2 id="machine-title">This computer</h2>
+          <dl id="machine-readings" class="machine-readings" aria-live="polite"></dl>
+          <div id="machine-devices" class="machine-devices"></div>
+        </article>
+        <article class="panel integration-panel" aria-labelledby="windows-title">
+          <h2 id="windows-title">Windows and automation</h2>
+          <div class="integration-setting"><label for="explorer-integration"><input type="checkbox" id="explorer-integration"> Explorer model actions</label><p class="secondary">Open model files and shard folders in this workspace from Explorer.</p></div>
+          <div class="integration-setting"><label for="windows-notifications"><input type="checkbox" id="windows-notifications"> Background completion notifications</label><p class="secondary">See the result when the converter is in the background.</p></div>
+          <div class="integration-setting"><h3>Local API and MCP</h3><p class="secondary">Use the server executable with the setup commands in the integration guide.</p><code id="server-path"></code><button class="button quiet" id="copy-server-path">Copy executable path</button></div>
+        </article>
+      </div>
+    </section>
+  </main>
+  <section id="progress-strip" aria-label="Active conversion" class="progress-strip" hidden>
+    <progress id="progress" max="1"></progress><div class="progress-content"><strong id="progress-title" role="status"></strong><span id="progress-detail"></span><button id="progress-pause" class="text-button">Pause</button></div>
+  </section>
+  <dialog id="tensor-dialog">
+    <div class="dialog-head"><h2>Preserve tensor precision</h2><button id="close-tensors" aria-label="Close tensor browser">×</button></div>
+    <label for="tensor-filter">Filter by tensor name</label><input id="tensor-filter" type="search" placeholder="transformer_blocks.0">
+    <div class="row"><span id="tensor-found" class="secondary"></span><button id="pin-prefix" class="text-button" disabled>Pin matching prefix</button></div>
+    <div id="tensor-list" class="tensor-list" tabindex="0"></div>
+  </dialog>
+  <dialog id="recipe-dialog">
+    <form id="recipe-form">
+      <div class="dialog-head"><h2>Save a reusable recipe</h2><button type="button" id="close-recipe" aria-label="Close recipe editor">×</button></div>
+      <label for="recipe-name">Recipe name</label><input id="recipe-name" maxlength="70" required>
+      <button class="button primary" type="submit">Save recipe</button>
+    </form>
+  </dialog>
+  <dialog id="download-dialog" aria-labelledby="download-title">
+    <form id="download-form">
+      <div class="dialog-head"><h2 id="download-title">Download a model</h2><button type="button" id="close-download" aria-label="Close download dialog">×</button></div>
+      <label for="model-link">Hugging Face or Civitai link</label>
+      <input id="model-link" type="url" required maxlength="4096" placeholder="https://huggingface.co/…">
+      <button type="submit" id="find-online" class="button quiet">Find weights</button>
+      <p id="online-status" role="status" class="secondary"></p>
+      <div id="online-options" hidden>
+        <label for="online-file">Weights file or indexed shard set</label>
+        <select id="online-file"></select>
+        <p id="online-details" class="secondary"></p>
+        <button type="button" id="start-download" class="button primary">Choose folder and download</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

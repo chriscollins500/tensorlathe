@@ -1,0 +1,37 @@
+#version 450
+
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) readonly buffer Input { uint values[]; } inputData;
+layout(std430, set = 0, binding = 1) writeonly buffer Output { uint words[]; } outputData;
+layout(push_constant) uniform Parameters { uint count; uint isBF16; } settings;
+
+uint roundToEven(uint value, uint shift) {
+    uint truncated = value >> shift;
+    uint halfway = 1u << (shift - 1u);
+    uint remainder = value & ((halfway << 1u) - 1u);
+    return truncated + uint(remainder > halfway || (remainder == halfway && (truncated & 1u) != 0u));
+}
+
+uint cast16(uint bits) {
+    uint exponent = (bits >> 23u) & 255u;
+    uint sign = (bits >> 16u) & 0x8000u;
+    if (settings.isBF16 != 0u) {
+        if (exponent == 255u) return sign | 0x7f80u;
+        return roundToEven(bits, 16u);
+    }
+    int power = int(exponent) - 127;
+    uint mantissa = bits & 0x7fffffu;
+    if (power > 15) return sign | 0x7c00u;
+    if (power >= -14) return sign | ((uint(power + 15) << 10u) + roundToEven(mantissa, 13u));
+    if (power < -25) return sign;
+    return sign | roundToEven(mantissa | 0x800000u, uint(-power - 1));
+}
+
+void main() {
+    uint pair = gl_GlobalInvocationID.x;
+    uint first = pair * 2u;
+    if (first >= settings.count) return;
+    uint low = cast16(inputData.values[first]);
+    uint high = first + 1u < settings.count ? cast16(inputData.values[first + 1u]) : 0u;
+    outputData.words[pair] = low | (high << 16u);
+}

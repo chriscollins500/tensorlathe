@@ -1,1 +1,6 @@
 * text=auto eol=lf
+
+eng/licenses/** -text
+eng/third-party/** -text
+*.spv binary
+*.webp binary

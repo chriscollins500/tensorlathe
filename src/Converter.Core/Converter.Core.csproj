@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>ModelFormatConverter</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Converter.Tests" />
+    <PackageReference Include="Silk.NET.Vulkan" Version="2.23.0" />
+    <EmbeddedResource Include="Shaders/Fp32Cast.spv" LogicalName="ModelFormatConverter.Fp32Cast.spv" />
+  </ItemGroup>
+</Project>

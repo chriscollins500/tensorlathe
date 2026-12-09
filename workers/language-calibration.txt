@@ -1,0 +1,43 @@
+The library opens early on market days. Visitors can place books on hold at the main desk or use the catalog from home. A book on hold remains available for three business days. The short loan shelf is on the second floor near the stairs. If a book arrives with a torn page or a missing map, tell the staff before returning it.
+
+The machine has two temperature sensors. One measures the inlet and the other measures the outlet. During normal operation the outlet sensor reads several degrees warmer. A sudden drop in both readings may mean that the room has cooled. A change in just one reading may indicate a loose connection. Disconnect power before removing the cover and record which sensor failed.
+
+Lena woke before the buses began to run. She wrote the address on a paper envelope and slipped it into her coat. The bakery was already lit. When she pushed the door open, the cook held up a tray and asked whether she still liked the ones with the burnt edges. She did. There was enough time to sit by the window and watch the delivery truck back into the alley.
+
+Question: Which number is bigger, 41 or 14?
+Answer: 41 is bigger than 14.
+Question: If a box holds eight cups, how many boxes hold twenty-four cups?
+Answer: Three boxes hold twenty-four cups.
+Question: How do you choose the middle value of seven sorted numbers?
+Answer: Take the fourth value. There are three values to either side.
+
+The class reads one chapter each week. On Monday, students discuss the characters' decisions. On Thursday, they look for the passages that support their interpretation. Each group chooses a reader and a recorder. If the group disagrees, the recorder writes down both readings and the page numbers they use.
+
+La estación de tren está al otro lado del puente. Los taxis esperan junto a la calle principal. Si viajas con una bicicleta, compra un billete adicional en la máquina. La pantalla indica el número de andén. Confirma la hora antes de salir porque el horario cambia los domingos.
+
+Plusieurs voisins ont proposé de planter des arbres près de la place. La ville a choisi quatre espèces qui supportent les étés secs. Une petite équipe vérifiera les jeunes arbres chaque semaine. À la fin de la saison, elle comparera la croissance des plants à l'ombre et au soleil.
+
+def running_totals(values):
+    total = 0
+    for value in values:
+        total += value
+        yield total
+
+SELECT category, COUNT(*) AS total
+FROM orders
+WHERE shipped_at IS NOT NULL
+GROUP BY category
+ORDER BY total DESC;
+
+A field survey of pond insects begins by choosing sites at regular intervals around the shoreline. The observer samples each site for a fixed period and records the weather, water temperature, and depth. A second observer checks a subset of the samples. Record time spent searching as well as the number of insects seen, since a larger count may simply reflect an easier place to search.
+
+Question: Write a brief reply to a neighbor who asks for help moving a bookcase.
+Answer: I can help after six on Tuesday or any time Saturday morning. Let me know which works. If the shelves come out, taking them out first will make it easier to carry.
+
+A film editor can keep two copies of a project while testing a new cut. After exporting, reopen the file and check the first frame, the last frame, audio sync, and the transition that changed. Write down the output filename and the time it took to render.
+
+Forty tickets were printed for the evening show. Thirteen were bought at the door and twenty-one were reserved earlier. Six tickets remain. Reservations are held until ten minutes before the performance. After that, tickets may be sold to people who are waiting.
+
+The preserved letters show that work at the quarry came and went with the seasons. One family used the winter to repair tools, trade goods, and mend coats. The letters give different dates for the reopening, which suggests the schedule depended on weather and demand. The discussion should distinguish what the letters say directly from what we infer from their dates.
+
+In a test of two filters, the first captures most large particles. The second removes many smaller particles but restricts flow. Running them in series keeps the small filter from clogging as quickly. To compare the designs, use the same pump and water source, measure the initial flow, and repeat the measurement after passing an equal volume of water through each design.

@@ -1,5 +1,5 @@
 name: Report a problem
-description: Report a reproducible problem with the project or its website.
+description: Report a reproducible problem with TensorLathe or its website.
 body:
   - type: input
     id: version
@@ -7,11 +7,16 @@ body:
       label: Version or affected URL
     validations:
       required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows version, GPU, and backend for conversion issues
+      placeholder: Windows 11, RTX 3090, CUDA
   - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
-      description: Use public or synthetic examples and omit personal data.
+      description: For conversions, include the source format, target format, and settings. Use public or synthetic examples and omit personal data, credentials, and local paths.
     validations:
       required: true
   - type: textarea

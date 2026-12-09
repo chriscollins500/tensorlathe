@@ -16,13 +16,25 @@ concurrency:
 jobs:
   analyze:
     name: CodeQL (${{ matrix.language }})
-    if: github.event.repository.visibility == 'public' && toJSON(github.event.repository.private) == 'false' && (github.base_ref == github.event.repository.default_branch || github.ref_name == github.event.repository.default_branch)
+    if: github.event.repository.private == false && (github.base_ref == github.event.repository.default_branch || github.ref_name == github.event.repository.default_branch)
     strategy:
       fail-fast: false
       matrix:
-        language: [javascript-typescript, actions]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+        include:
+          - language: javascript-typescript
+            runner: ubuntu-24.04
+            build-mode: none
+          - language: actions
+            runner: ubuntu-24.04
+            build-mode: none
+          - language: python
+            runner: ubuntu-24.04
+            build-mode: none
+          - language: csharp
+            runner: windows-2025
+            build-mode: manual
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
     permissions:
       contents: read
       security-events: write
@@ -30,10 +42,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        if: matrix.language == 'csharp'
+        with:
+          global-json-file: global.json
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
-          build-mode: none
+          build-mode: ${{ matrix.build-mode }}
+      - name: Build the managed application components
+        if: matrix.language == 'csharp'
+        shell: pwsh
+        run: |
+          foreach ($project in 'Converter.Cli', 'Converter.Desktop', 'Converter.Server') {
+            dotnet build "src/$project/$project.csproj" --configuration Release --no-incremental
+            if ($LASTEXITCODE -ne 0) { throw "$project build failed with exit code $LASTEXITCODE." }
+          }
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
