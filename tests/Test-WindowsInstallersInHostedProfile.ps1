@@ -37,6 +37,71 @@ $icacls = Join-Path $env:SystemRoot 'System32/icacls.exe'
 $pwsh = Join-Path $PSHOME 'pwsh.exe'
 $account = $null
 $secret = ConvertTo-SecureString ([Guid]::NewGuid().ToString('N') + '!aR8') -AsPlainText -Force
+$policyPath = 'Software\Policies\Microsoft\Windows\Installer'
+$policyValue = 'DisableMSI'
+$policyBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
+$policyIntroduced = $false
+$policyKeyIntroduced = $false
+
+function Enable-HostedPerUserMsi {
+    $existing = $policyBase.OpenSubKey($policyPath)
+    try {
+        if ($existing -and $policyValue -in $existing.GetValueNames()) {
+            $kind = $existing.GetValueKind($policyValue)
+            $prior = $existing.GetValue($policyValue, $null, 'DoNotExpandEnvironmentNames')
+            Write-Host "Hosted Windows Installer policy before the test: $policyValue=$prior ($kind)."
+            if ($kind -ne 'DWord' -or $prior -ne 0) {
+                throw 'An explicit hosted-runner policy blocks unmanaged MSI installation.'
+            }
+            return
+        }
+    } finally {
+        if ($existing) { $existing.Dispose() }
+    }
+
+    if ((Get-CimInstance -ClassName Win32_OperatingSystem).ProductType -ne 3) {
+        throw 'Provision the unmanaged-user test policy only on a disposable hosted Windows Server.'
+    }
+    Write-Host 'Hosted Windows Server has no explicit DisableMSI value. Using client-equivalent MSI policy for this test.'
+    $script:policyKeyIntroduced = $null -eq $existing
+    $policy = $policyBase.CreateSubKey($policyPath)
+    try {
+        $script:policyIntroduced = $true
+        $policy.SetValue($policyValue, 0, 'DWord')
+        if ($policy.GetValueKind($policyValue) -ne 'DWord' -or $policy.GetValue($policyValue) -ne 0) {
+            throw 'Could not read back the test-only unmanaged MSI policy.'
+        }
+    } finally { $policy.Dispose() }
+}
+
+function Restore-HostedMsiPolicy {
+    if (!$policyIntroduced -and !$policyKeyIntroduced) { return }
+    $policy = $policyBase.OpenSubKey($policyPath, $true)
+    if (!$policy) { return }
+    try {
+        if ($policyIntroduced) { $policy.DeleteValue($policyValue, $false) }
+        $keyEmpty = $policy.ValueCount -eq 0 -and $policy.SubKeyCount -eq 0
+    } finally { $policy.Dispose() }
+    if ($policyKeyIntroduced -and $keyEmpty) { $policyBase.DeleteSubKey($policyPath, $false) }
+    Write-Host 'Restored the original hosted Windows Installer policy.'
+}
+
+function Write-InstallerFailureDetails {
+    if (!(Test-Path -LiteralPath $childLogs -PathType Container)) { return }
+    foreach ($log in Get-ChildItem -LiteralPath $childLogs -File -Filter '*.log') {
+        if ($log.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        $events = Select-String -LiteralPath $log.FullName -Pattern @(
+            "Machine policy value '(DisableMsi|AlwaysInstallElevated|DisableUserInstalls)'",
+            "User policy value 'AlwaysInstallElevated'",
+            'MainEngineThread is returning',
+            'installation is forbidden by system policy'
+        ) | Select-Object -Last 12
+        if ($events) {
+            Write-Host $log.Name
+            $events.Line | Write-Host
+        }
+    }
+}
 
 function Grant-TestDirectory([string] $Directory, [string] $Access) {
     $grant = '*{0}:(OI)(CI){1}' -f $account.SID.Value, $Access
@@ -88,6 +153,7 @@ try {
     if ($account.SID -notin $members.SID) { Add-LocalGroupMember -SID $users -Member $account }
     Grant-TestDirectory $inputs 'RX'
     Grant-TestDirectory $work 'M'
+    Enable-HostedPerUserMsi
 
     $launch = [Diagnostics.ProcessStartInfo]::new($pwsh)
     $launch.UseShellExecute = $false
@@ -115,7 +181,10 @@ try {
         $stdout.GetAwaiter().GetResult() | Write-Host
         $err = $stderr.GetAwaiter().GetResult()
         if ($err) { Write-Host $err }
-        if ($process.ExitCode -ne 0) { throw "Installer acceptance returned $($process.ExitCode) under the disposable user." }
+        if ($process.ExitCode -ne 0) {
+            Write-InstallerFailureDetails
+            throw "Installer acceptance returned $($process.ExitCode) under the disposable user."
+        }
         $result = Get-Content -LiteralPath $childReport -Raw | ConvertFrom-Json
         if (!$result.passed -or $result.installerTests.Count -ne 2 -or $result.administratorMembershipPresent -or
             $result.tokenIntegrity -cne 'Medium') {
@@ -124,18 +193,23 @@ try {
     } finally { $process.Dispose() }
 } finally {
     try {
-        if (Test-Path -LiteralPath $childReport -PathType Leaf) {
-            Copy-Item -LiteralPath $childReport -Destination $report
-        }
-        if (Test-Path -LiteralPath $childLogs -PathType Container) {
-            [void][IO.Directory]::CreateDirectory($logs)
-            Get-ChildItem -LiteralPath $childLogs -File -Filter '*.log' | Copy-Item -Destination $logs
-        }
+        Restore-HostedMsiPolicy
     } finally {
-        try { Remove-TestAccount }
-        finally {
-            $secret.Dispose()
-            Remove-TestDirectory
+        $policyBase.Dispose()
+        try {
+            if (Test-Path -LiteralPath $childReport -PathType Leaf) {
+                Copy-Item -LiteralPath $childReport -Destination $report
+            }
+            if (Test-Path -LiteralPath $childLogs -PathType Container) {
+                [void][IO.Directory]::CreateDirectory($logs)
+                Get-ChildItem -LiteralPath $childLogs -File -Filter '*.log' | Copy-Item -Destination $logs
+            }
+        } finally {
+            try { Remove-TestAccount }
+            finally {
+                $secret.Dispose()
+                Remove-TestDirectory
+            }
         }
     }
 }

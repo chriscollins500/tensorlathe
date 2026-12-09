@@ -22,6 +22,8 @@ On a non-elevated test profile with the .NET runtime and no TensorLathe installa
 ./tests/Test-WindowsInstallers.ps1 -Archive 'artifacts/TensorLathe-windows-x64-preview-<UTC>.zip' -InstallerDirectory '.scratch/windows-installers' -ReportPath '.scratch/installers.json'
 ```
 
+Hosted acceptance uses a disposable standard-user profile on GitHub's Windows Server runner. The fixture enables Windows Installer for unmanaged packages on that runner only and restores its prior policy after testing. The installer itself runs under the disposable non-administrator account.
+
 ## Prepare the GitHub preview
 
 TensorLathe uses the account's private [GitHub project template](https://github.com/chriscollins500/github-project-template) at revision `93e65cce5e9ad10e898ff2235cad02bae58ba836`. It retains the starter's repository checks, issue forms, vulnerability reporting guidance, and disabled branch ruleset. The Pages workflow publishes the TensorLathe site with its exact-download verification.
