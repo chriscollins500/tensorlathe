@@ -10,6 +10,8 @@ TensorLathe is a local desktop workbench for converting model weights. The previ
 
 Choose **Direct conversion** for the baseline method without optional tuning. The format list shows which exports match your input. Expand **Unavailable formats** for any missing loader requirements.
 
+Pick an export that your image app can read. FP16 and BF16 safetensors keep the original tensor layout. Use them when your app supports the original model and the chosen precision. The format list identifies exports that require a specific quantized loader. TensorLathe can convert supported files without ComfyUI installed.
+
 The CLI is in `cli/`. To use the optional REST and MCP host in `server/`, also install the [ASP.NET Core 10 Runtime for x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). See `INTEGRATIONS.md` in the application folder. Remove an installed copy from **Settings**, under **Apps** and **Installed apps**.
 
 For an unattended install with a desktop shortcut, use `msiexec /i TensorLathe-windows-x64.msi INSTALLDESKTOPSHORTCUT=1 /qn /norestart` or `TensorLathe-windows-x64-setup.exe /quiet /desktopshortcut`. Unattended setup leaves the application closed.

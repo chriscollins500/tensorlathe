@@ -279,7 +279,7 @@ function renderOptions() {
     meter.value = t.estimatedBytes;
     meter.setAttribute("aria-label", t.label + " estimated size");
     const label = tag("span", t.label);
-    if (state.source.kind === "LanguageModel") label.append(tag("small", t.runtime, "secondary"));
+    label.append(tag("small", t.runtime, "secondary"));
     row.append(label, meter, tag("code", formatBytes(t.estimatedBytes)));
     list.append(row);
     if (oldFocus === t.format) row.focus({ preventScroll: true });
