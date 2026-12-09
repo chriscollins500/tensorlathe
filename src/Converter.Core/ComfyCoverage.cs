@@ -8,16 +8,22 @@ public static class ComfyCoverage
     internal const int MaximumPackingWeights = 24_576;
     private const int MaximumProbeCharacters = 4 * 1024 * 1024;
     private static readonly Dictionary<string, JsonElement> Layouts = new(StringComparer.Ordinal);
-    public static bool Available => OperatingSystem.IsWindows() && ScriptDirectory() is not null && EvaluationProfile.Load() is not null;
+    public static bool Available => ScriptDirectory() is not null && EvaluationProfile.Load() is not null;
 
     private static string? ScriptDirectory()
     {
-        string development = ModelWorkers.Root;
-        if (File.Exists(Path.Combine(development, Script))) return development;
-        string local = Path.Combine(AppContext.BaseDirectory, "compat");
+        string baseDirectory = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        string local = Path.Combine(baseDirectory, "compat");
         if (File.Exists(Path.Combine(local, Script))) return local;
-        string shared = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "compat"));
-        return File.Exists(Path.Combine(shared, Script)) ? shared : null;
+        if (Path.GetFileName(baseDirectory) is "cli" or "server")
+        {
+            string release = Path.GetDirectoryName(baseDirectory)!;
+            string shared = Path.Combine(release, "compat");
+            if (File.Exists(Path.Combine(release, "ModelFormatConverter.exe")) &&
+                File.Exists(Path.Combine(shared, Script))) return shared;
+        }
+        string development = ModelWorkers.Root;
+        return File.Exists(Path.Combine(development, Script)) ? development : null;
     }
 
     public static async Task<JsonElement> Query(string? source = null, CancellationToken token = default,
