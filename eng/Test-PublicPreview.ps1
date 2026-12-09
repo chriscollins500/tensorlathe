@@ -102,11 +102,13 @@ function Confirm-DesktopLaunch([string] $Executable, [string] $Fixture) {
     } finally { $env:MFC_PROFILE_DIRECTORY = $previous }
 }
 
+$compatibilityHelper = 'compat/comfy_architectures.py'
 $zip = [IO.Compression.ZipFile]::OpenRead($archivePath)
 try {
     $entries = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
     foreach ($entry in $entries) {
         if ($entry -match '(?i)(?:^|/)(?:worker|language|calibration|\.deps|\.scratch|__pycache__)(?:/|$)|\.(?:pdb|safetensors|gguf|ckpt|whl|pyc)$' -or
+            ($entry -match '(?i)(?:^compat/|\.py$)' -and $entry -cne $compatibilityHelper) -or
             [IO.Path]::GetFileName($entry) -in 'coreclr.dll','hostfxr.dll','hostpolicy.dll','msedgewebview2.exe','nvcuda.dll','cudnn64_9.dll') {
             throw "The public preview contains an excluded payload: $entry"
         }
@@ -115,6 +117,16 @@ try {
                       'cli/ModelFormatConverter.Cli.exe','server/ModelFormatConverter.Server.exe') {
         if ($name -cnotin $entries) { throw "The public preview is missing $name." }
     }
+    $helpers = @($zip.Entries | Where-Object { $_.FullName -ceq $compatibilityHelper })
+    if ($helpers.Count -ne 1) { throw "Expected exactly one $compatibilityHelper in the public preview." }
+    $expectedHelperDigest = (Get-FileHash -LiteralPath (Join-Path $root 'workers/comfy_architectures.py') -Algorithm SHA256).Hash
+    $helperStream = $helpers[0].Open()
+    try {
+        $actualHelperDigest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($helperStream))
+        if ($actualHelperDigest -cne $expectedHelperDigest) {
+            throw "$compatibilityHelper does not match the reviewed source."
+        }
+    } finally { $helperStream.Dispose() }
 } finally { $zip.Dispose() }
 
 [void][IO.Directory]::CreateDirectory($scratch)
@@ -134,7 +146,9 @@ Write-Host 'PASS archive contents, first-party product metadata, and build-path 
 
 $fixture = Join-Path $scratch 'flux-fixture.safetensors'
 Write-TensorFixture $fixture
-$envOverrides = @(Get-ChildItem Env: | Where-Object { $_.Name -match '^MFC_(LANGUAGE|ONNX|EXL|WORKER)' })
+$envOverrides = @(Get-ChildItem Env: | Where-Object {
+    $_.Name -match '^MFC_(LANGUAGE|ONNX|EXL|WORKER)' -or $_.Name -eq 'MFC_EVALUATION_PROFILE'
+})
 foreach ($override in $envOverrides) { [Environment]::SetEnvironmentVariable($override.Name, $null, 'Process') }
 $casts = @()
 try {

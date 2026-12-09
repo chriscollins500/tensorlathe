@@ -633,6 +633,29 @@ Check("The registry preserves the Krea 2 INT8 recipe's qualified precision bound
     Require(work.Single(entry => entry.Input.Name == first).Operation == Operation.Copy);
     Require(work.Single(entry => entry.Input.Name == projection).Operation == Operation.Copy);
 });
+Check("A loader-verified unknown family can use a direct encoding without a built-in recipe", () =>
+{
+    const string eligible = "backbone.layer.0.projection.weight";
+    const string protectedWeight = "backbone.layer.0.shape_weight.weight";
+    const string unknown = "backbone.layer.0.other.weight";
+    string source = D("unknown-family.safetensors");
+    Save(source, T(eligible, floatWeights[..8192], [32, 256]),
+        T(protectedWeight, floatWeights[..8192], [32, 256]), T(unknown, floatWeights[..8192], [32, 256]));
+    using var input = BinaryInput.Open(source);
+    Require(!Planning.Option(input, TargetFormat.Int8ConvRot).Available);
+    using var layout = JsonSerializer.SerializeToDocument(new
+    {
+        architecture = "NewFamily", comfyVersion = "fixture", supportedDtypes = new[] { "float16" },
+        packingWeights = new[] { eligible, protectedWeight },
+        packingFormats = new Dictionary<string, string[]> { ["int8_tensorwise"] = [protectedWeight] },
+    });
+    input.AttachRegistryLayout(layout.RootElement);
+    var plan = Planning.Create(input, TargetFormat.Int8ConvRot, null);
+    Require(plan.Converted == 1);
+    var packed = plan.Work.Single(item => item.Operation == Operation.ConvRot);
+    Require(packed.Input.Name == eligible && packed.Output.Dtype == "I8" && packed.Rotation == 256);
+    Require(!Planning.Option(input, TargetFormat.ScaledFp8).Available);
+});
 Check("ACE-Step 1.5 packs decoder projections and preserves audio conditioning weights", () =>
 {
     const string lyricNorm = "encoder.lyric_encoder.layers.0.input_layernorm.weight";

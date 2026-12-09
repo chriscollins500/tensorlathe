@@ -8,17 +8,28 @@ public static class ComfyCoverage
     internal const int MaximumPackingWeights = 24_576;
     private const int MaximumProbeCharacters = 4 * 1024 * 1024;
     private static readonly Dictionary<string, JsonElement> Layouts = new(StringComparer.Ordinal);
-    public static bool Available => File.Exists(Path.Combine(ModelWorkers.Root, Script)) && EvaluationProfile.Load() is not null;
+    public static bool Available => OperatingSystem.IsWindows() && ScriptDirectory() is not null && EvaluationProfile.Load() is not null;
+
+    private static string? ScriptDirectory()
+    {
+        string development = ModelWorkers.Root;
+        if (File.Exists(Path.Combine(development, Script))) return development;
+        string local = Path.Combine(AppContext.BaseDirectory, "compat");
+        if (File.Exists(Path.Combine(local, Script))) return local;
+        string shared = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "compat"));
+        return File.Exists(Path.Combine(shared, Script)) ? shared : null;
+    }
 
     public static async Task<JsonElement> Query(string? source = null, CancellationToken token = default,
         Action<string>? authorizeRead = null)
     {
         var profile = EvaluationProfile.Load() ?? throw new ConversionException("Configure a local ComfyUI evaluation profile.");
+        string directory = ScriptDirectory() ?? throw new ConversionException("This build has no ComfyUI layout probe.");
         using var model = source is null ? null : BinaryInput.Open(source, authorize: authorizeRead);
         if (model is not null && model.Container != ModelContainer.Safetensors)
             throw new ConversionException("The shape probe accepts safetensors weights and shard indexes.");
-        return model is { AlreadyQuantized: false } ? await GetPacking(profile, model, token) :
-            await Probe(profile, model?.Path, packing: false, token);
+        return model is { AlreadyQuantized: false } ? await GetPacking(profile, directory, model, token) :
+            await Probe(profile, directory, model?.Path, packing: false, token);
     }
 
     internal static void DiscoverPacking(BinaryInput input, CancellationToken token)
@@ -26,10 +37,10 @@ public static class ComfyCoverage
         if (input.AlreadyQuantized || input.Container != ModelContainer.Safetensors ||
             input.Kind is not (ArtifactKind.Unknown or ArtifactKind.Checkpoint or ArtifactKind.DiffusionModel)) return;
         var profile = EvaluationProfile.Load();
-        if (profile is null || !File.Exists(Path.Combine(ModelWorkers.Root, Script))) return;
+        if (profile is null || ScriptDirectory() is not { } directory) return;
         try
         {
-            var result = GetPacking(profile, input, token).GetAwaiter().GetResult();
+            var result = GetPacking(profile, directory, input, token).GetAwaiter().GetResult();
             if (result.TryGetProperty("status", out var status) && status.GetString() is "NativeDenoiserLayout" or "CanonicalDiffusersLayout")
                 input.AttachRegistryLayout(result);
         }
@@ -39,18 +50,21 @@ public static class ComfyCoverage
         }
     }
 
-    private static async Task<JsonElement> GetPacking(EvaluationProfile profile, BinaryInput input, CancellationToken token)
+    private static async Task<JsonElement> GetPacking(EvaluationProfile profile, string directory, BinaryInput input, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         string key = ConversionEngine.HashText(JsonSerializer.Serialize(new
         {
-            input.Path, input.Metadata, profile = profile.Stamp(), worker = ModelWorkers.Root,
-            updated = File.GetLastWriteTimeUtc(Path.Combine(ModelWorkers.Root, Script)),
+            input.Path, input.Metadata, profile = profile.Stamp(), worker = directory,
+            updated = File.GetLastWriteTimeUtc(Path.Combine(directory, Script)),
+            sources = input.Paths.Select(path => new { path, modified = File.GetLastWriteTimeUtc(path) }),
+            registry = new[] { "model_detection.py", "supported_models.py", "quant_ops.py", "utils.py" }
+                .Select(file => File.GetLastWriteTimeUtc(Path.Combine(profile.ComfyRoot, "comfy", file))),
             tensors = input.Tensors.Select(t => new { t.Name, t.Shape, t.Dtype })
         }, ConverterJson.Options));
         lock (Layouts)
             if (Layouts.TryGetValue(key, out var known)) return known;
-        var result = await Probe(profile, input.Path, packing: true, token);
+        var result = await Probe(profile, directory, input.Path, packing: true, token);
         lock (Layouts)
         {
             if (Layouts.Count >= 24) Layouts.Clear();
@@ -59,7 +73,7 @@ public static class ComfyCoverage
         return result;
     }
 
-    private static async Task<JsonElement> Probe(EvaluationProfile profile, string? source, bool packing, CancellationToken token)
+    private static async Task<JsonElement> Probe(EvaluationProfile profile, string directory, string? source, bool packing, CancellationToken token)
     {
         var arguments = new List<string> { "--comfy", profile.ComfyRoot };
         if (profile.ComfySitePackages is { } packages) arguments.AddRange(["--site-packages", packages]);
@@ -67,13 +81,13 @@ public static class ComfyCoverage
         if (source is not null) arguments.AddRange(["--source", source]);
         if (packing) arguments.Add("--packing-layout");
         JsonElement? result = null;
-        await ModelWorkers.Run(Script, arguments, ModelWorkers.Root, "inspect",
+        await ModelWorkers.Run(Script, arguments, directory, "inspect",
             8L * 1024 * 1024 * 1024, TimeSpan.FromMinutes(2), output =>
             {
                 if (!output.StartsWith('{') || output.Length > MaximumProbeCharacters) return;
                 using var document = JsonDocument.Parse(output);
                 result = document.RootElement.Clone();
-            }, token, profile.ComfyPython);
+            }, token, profile.ComfyPython, workerDirectory: directory);
         return result ?? throw new ConversionException("The ComfyUI worker did not return a registry or source match.");
     }
 }

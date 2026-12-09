@@ -64,7 +64,7 @@ internal static class Planning
             throw new ConversionException("This GGUF layout accepts a standalone denoiser.");
         if (target == TargetFormat.Float16 && (!NativeDiffusionLayouts.AllowsFp16(input.Architecture) || input.RegistryAllowsFp16 == false))
             throw new ConversionException("This architecture uses BF16 or FP32 in its native inference path.");
-        bool qualifiedNativeLayout = input.RegistryPackingWeights is null && NativeDiffusionLayouts.Supports(input.Architecture, target) &&
+        bool qualifiedNativeLayout = !fromRegistry && NativeDiffusionLayouts.Supports(input.Architecture, target) &&
             input.Kind is ArtifactKind.DiffusionModel or ArtifactKind.Checkpoint;
         // A verified ComfyUI selection can supersede SD3's portable baseline mask.
         bool useQualifiedMask = input.Architecture == "ace1.5" ||

@@ -22,6 +22,21 @@ For an unattended install with a desktop shortcut, use `msiexec /i TensorLathe-w
 
 Advanced GGUF language workflows, EXL2 and EXL3, ONNX, and model-level fidelity comparisons require their separate development runtimes. Start with the app's format list for the input you are converting.
 
+## Check newer model layouts
+
+For a model the built-in checks do not recognize, TensorLathe can ask a trusted local ComfyUI installation which tensor layouts its loader supports. This can make a direct packed export available before TensorLathe has a model-specific recipe. The probe reads safetensors headers and tests the installed loader's layout rules without running generation. Model repositories can supply weights and configuration data. The probe uses only the ComfyUI installation and Python interpreter you configure.
+
+Save a profile JSON with the paths to an existing ComfyUI installation and its Python environment. For example, with doubled backslashes for JSON paths:
+
+```json
+{
+  "comfyRoot": "C:\\AI\\ComfyUI",
+  "comfyPython": "C:\\AI\\ComfyUI\\.venv\\Scripts\\python.exe"
+}
+```
+
+In PowerShell, set `MFC_EVALUATION_PROFILE` to the profile's full path, then launch TensorLathe from the same session. Open the checkpoint and review the available formats in **Manual**. The CLI and local server also honor this setting when launched from that session.
+
 ## Verify the download
 
 The public preview workflow produces GitHub build provenance for the exact download files and their SHA-256 lists. For a signed release, use `Get-AuthenticodeSignature` on the MSI or setup EXE and check that the signature is valid and identifies SignPath Foundation. The initial ZIP preview is Authenticode unsigned.
