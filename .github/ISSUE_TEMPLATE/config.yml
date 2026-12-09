@@ -9,6 +9,3 @@ contact_links:
   - name: See what your image app can load
     url: https://github.com/chriscollins500/tensorlathe/wiki/Compatibility#use-an-export-in-another-image-app
     about: Check file and loader requirements for ComfyUI, A1111, Forge, reForge, InvokeAI, and Diffusers.
-  - name: Report a vulnerability privately
-    url: https://github.com/chriscollins500/tensorlathe/security/advisories/new
-    about: Send a suspected vulnerability through GitHub's private reporting form.
