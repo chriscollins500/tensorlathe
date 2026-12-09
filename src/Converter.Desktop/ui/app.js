@@ -275,7 +275,8 @@ function renderDestinationApps(profiles) {
   const picker = byId("destination-app");
   const entries = Object.entries(profiles);
   if (picker.options.length === entries.length + 1 &&
-      entries.every(([id], index) => picker.options[index + 1].value === id)) return;
+      Array.from(picker.options).slice(1).every(option =>
+        profiles[option.value]?.group === option.parentElement.label)) return;
 
   const selection = picker.value;
   const groups = new Map();
