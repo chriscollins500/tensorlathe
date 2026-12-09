@@ -16,6 +16,12 @@ node site/verify.mjs --dir dist
 
 Use the ZIP printed by the build and a new output directory. Installer builds use the pinned WiX CLI, the Visual Studio 2022 x64 C++ build tools, and a Windows SDK. The EXE embeds the same MSI that can be downloaded separately. For a public preview, test both installer entry points and launch the installed app from a standard account on a clean Windows 11 x64 system with its security controls enabled. Exercise a small conversion and record the exact release digests and outcome.
 
+On a non-elevated test profile with the .NET runtime and no TensorLathe installation, run the installer acceptance script. It installs and removes both formats, checks the installed payload and CLI against the ZIP, and exercises a denied machine-wide request.
+
+```powershell
+./tests/Test-WindowsInstallers.ps1 -Archive 'artifacts/TensorLathe-windows-x64-preview-<UTC>.zip' -InstallerDirectory '.scratch/windows-installers' -ReportPath '.scratch/installers.json'
+```
+
 ## Prepare the GitHub preview
 
 TensorLathe uses the account's private [GitHub project template](https://github.com/chriscollins500/github-project-template) at revision `93e65cce5e9ad10e898ff2235cad02bae58ba836`. It retains the starter's repository checks, issue forms, vulnerability reporting guidance, and disabled branch ruleset. The Pages workflow publishes the TensorLathe site with its exact-download verification.

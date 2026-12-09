@@ -218,11 +218,27 @@ function Assert-NoMachineInstall([string] $CurrentUserProduct) {
 
 function Assert-InstalledCli([string] $Format) {
     $cli = Join-Path $installRoot 'cli/ModelFormatConverter.Cli.exe'
-    $help = & $cli --help 2>&1
-    $help | Set-Content -LiteralPath (Join-Path $logs "$Format-cli.log") -Encoding utf8
-    if ($LASTEXITCODE -ne 0 -or !($help -cmatch '^TensorLathe\s*$')) {
-        throw "The installed $Format command-line entry point failed. Verify that the Windows Desktop Runtime is installed. Installer logs: $logs."
-    }
+    $launch = [Diagnostics.ProcessStartInfo]::new($cli)
+    $launch.UseShellExecute = $false
+    $launch.CreateNoWindow = $true
+    $launch.RedirectStandardOutput = $true
+    $launch.RedirectStandardError = $true
+    [void]$launch.ArgumentList.Add('--help')
+    $process = [Diagnostics.Process]::Start($launch)
+    try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (!$process.WaitForExit(120000)) {
+            $process.Kill()
+            throw "The installed $Format CLI did not finish --help in two minutes."
+        }
+        $help = $stdout.GetAwaiter().GetResult()
+        $errors = $stderr.GetAwaiter().GetResult()
+        ($help + $errors) | Set-Content -LiteralPath (Join-Path $logs "$Format-cli.log") -Encoding utf8
+        if ($process.ExitCode -ne 0 -or $help -cnotmatch '(?m)^TensorLathe\s*$') {
+            throw "The installed $Format CLI did not print its help. Windows exit code: $($process.ExitCode). Installer logs: $logs."
+        }
+    } finally { $process.Dispose() }
 }
 
 function Assert-CleanLocalInstall {
