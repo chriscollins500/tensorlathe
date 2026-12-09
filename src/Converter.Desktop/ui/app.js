@@ -238,7 +238,7 @@ function renderWorkbench() {
     ["Deep", "Weight comparison", "Standard preset"],
     ["Thorough", "Adaptive weight tuning", "Importance calibration"],
     ["Fidelity", "Runtime fidelity", "Compare on held-out text"],
-    ["Quick", "Reference recipe", "Reference recipe"]
+    ["Quick", "Direct conversion", "Direct conversion"]
   ]) {
     const option = depths.querySelector(`[value="${value}"]`);
     option.textContent = exl && value === "Thorough" ? "Deeper calibration" : exl && value === "Quick" ? "Short calibration" :
@@ -363,7 +363,7 @@ function schedulePlan() {
   const valid = state.source && state.destination && payload.exportName && payload.target &&
     (payload.target !== "Auto" || payload.maximumBytes || payload.gpuFit);
   set("fit-recipes", "");
-  set("plan-summary", valid ? "Checking the selected recipe…" : "");
+  set("plan-summary", valid ? "Checking the selected conversion…" : "");
   renderControls();
   if (!valid || state.running) return;
   planTimer = setTimeout(async () => {

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -6,7 +7,8 @@ namespace ModelFormatConverter;
 
 public static class ConversionEngine
 {
-    public const string Version = "0.16.0-preview.2";
+    public static readonly string Version = typeof(ConversionEngine).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+', 2)[0];
     private const string RecipeVersion = "0.1.0";
     private const string ReportSchema = "model-format-converter/report/v1";
     private const string StateSchema = "model-format-converter/job/v1";

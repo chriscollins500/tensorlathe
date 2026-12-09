@@ -120,6 +120,8 @@ try {
 [void][IO.Directory]::CreateDirectory($scratch)
 [IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $extracted)
 $desktopExe = Join-Path $extracted 'ModelFormatConverter.exe'
+$productVersion = (Get-Item -LiteralPath $desktopExe).VersionInfo.ProductVersion
+$engineVersion = ($productVersion -split '\+', 2)[0]
 $cli = Join-Path $extracted 'cli/ModelFormatConverter.Cli.exe'
 $server = Join-Path $extracted 'server/ModelFormatConverter.Server.exe'
 Add-Type -AssemblyName System.Reflection.Metadata
@@ -143,6 +145,9 @@ try {
         $report = Invoke-Checked $cli @('run', $fixture, $output, '--to', $case.Target, '--device', 'cpu', '--depth', 'quick') | ConvertFrom-Json
         $artifactDigest = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant()
         $inspection = Invoke-Checked $cli @('inspect', $artifact) | ConvertFrom-Json
+        if ($report.engineVersion -cne $engineVersion) {
+            throw "The packaged CLI reports $($report.engineVersion) instead of $engineVersion."
+        }
         if (!$report.formatVerified -or $report.artifactSha256 -cne $artifactDigest -or
             !($inspection.tensors | Where-Object { $_.dtype -ceq $case.Dtype })) {
             throw "The packaged CLI did not produce a verified $($case.Target) export."
@@ -185,7 +190,7 @@ $summary = [ordered]@{
     archive = [IO.Path]::GetFileName($archivePath)
     bytes = (Get-Item -LiteralPath $archivePath).Length
     sha256 = $digest
-    productVersion = (Get-Item -LiteralPath $desktopExe).VersionInfo.ProductVersion
+    productVersion = $productVersion
     windows = [Environment]::OSVersion.Version.ToString()
     zipEntries = $entries.Count
     package = 'passed'

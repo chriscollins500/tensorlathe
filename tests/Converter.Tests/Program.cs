@@ -406,6 +406,89 @@ Check("Grouped INT8-activation formats keep unsupported ConvRot input widths at 
     Require(marker.RootElement.GetProperty("convrot_groupsize").GetInt32() == 256);
     Require(ConversionEngine.Verify(request.Destination).FormatVerified);
 });
+Check("Native SD3 exports use the direct packers without a ComfyUI profile", () =>
+{
+    const string prefix = "model.diffusion_model.";
+    const string contextAttention = prefix + "joint_blocks.0.context_block.attn.qkv.weight";
+    const string imageAttention = prefix + "joint_blocks.0.x_block.attn.qkv.weight";
+    const string secondAttention = prefix + "joint_blocks.0.x_block.attn2.qkv.weight";
+    const string modulation = prefix + "joint_blocks.0.x_block.adaLN_modulation.1.weight";
+    const string contextEmbedder = prefix + "context_embedder.weight";
+    const string text = "text_encoders.t5xxl.transformer.encoder.block.0.layer.0.SelfAttention.q.weight";
+    const string vae = "first_stage_model.encoder.conv_in.weight";
+    TestTensor[] tensors =
+    [
+        T(prefix + "x_embedder.proj.weight", floatWeights[..4096], [64, 16, 2, 2]),
+        T(contextEmbedder, floatWeights[..262144], [64, 4096]),
+        T(prefix + "y_embedder.mlp.0.weight", floatWeights[..131072], [64, 2048]),
+        T(prefix + "final_layer.linear.weight", floatWeights[..4096], [64, 64]),
+        T(contextAttention, floatWeights[..12288], [192, 64]),
+        T(imageAttention, floatWeights[..12288], [192, 64]),
+        T(secondAttention, floatWeights[..12288], [192, 64]),
+        T(modulation, floatWeights[..24576], [384, 64]),
+        T(text, floatWeights[..4096], [64, 64]),
+        T(vae, floatWeights[..1728], [64, 3, 3, 3]),
+    ];
+    string source = D("sd3-native.safetensors");
+    Save(source, tensors);
+    var projections = new HashSet<string>([contextAttention, imageAttention, secondAttention], StringComparer.Ordinal);
+    string? profile = Environment.GetEnvironmentVariable("MFC_EVALUATION_PROFILE");
+    Environment.SetEnvironmentVariable("MFC_EVALUATION_PROFILE", null);
+    try
+    {
+        var inspected = ConversionEngine.Inspect(source);
+        Require(inspected.Architecture == "SD3" && inspected.Kind == ArtifactKind.Checkpoint);
+        string incomplete = D("sd3-incomplete.safetensors");
+        Save(incomplete, tensors.Select(tensor => tensor.Name == contextEmbedder
+            ? tensor with { Shape = [32, 8192] } : tensor).ToArray());
+        var incompleteInspection = ConversionEngine.Inspect(incomplete);
+        Require(incompleteInspection.Architecture != "SD3");
+
+        foreach (var (target, dtype, format) in new[]
+        {
+            (TargetFormat.Int8, "I8", "int8_tensorwise"),
+            (TargetFormat.Int8ConvRot, "I8", "int8_tensorwise"),
+            (TargetFormat.ScaledFp8, "F8_E4M3", "float8_e4m3fn"),
+            (TargetFormat.ScaledFp8E5M2, "F8_E5M2", "float8_e5m2"),
+        })
+        {
+            var option = inspected.Targets.Single(item => item.Format == target);
+            Require(option.Available && option.ConvertedTensors == projections.Count);
+            Require(!incompleteInspection.Targets.Single(item => item.Format == target).Available);
+            var request = new ConversionRequest(source, D($"sd3-direct-{target}"), target, SearchDepth.Quick, DevicePreference.Cpu);
+            var report = ConversionEngine.Run(request);
+            Require(report.FormatVerified && report.Target == target && report.Depth == SearchDepth.Quick);
+            string output = Path.Combine(request.Destination, report.ArtifactFile);
+            var outputTensors = ConversionEngine.Inspect(output).Tensors;
+            Require(projections.SetEquals(outputTensors.Where(item => item.Dtype == dtype).Select(item => item.Name)));
+            foreach (string preserved in tensors.Select(tensor => tensor.Name).Where(name => !projections.Contains(name)))
+                Require(ReadTensor(source, preserved).SequenceEqual(ReadTensor(output, preserved)));
+
+            string layer = imageAttention[..^".weight".Length];
+            Require(outputTensors.Any(item => item.Name == layer + ".weight_scale" && item.Dtype == "F32"));
+            using var metadata = JsonDocument.Parse(ReadTensor(output, layer + ".comfy_quant"));
+            var marker = metadata.RootElement;
+            Require(marker.GetProperty("format").GetString() == format);
+            if (target == TargetFormat.Int8ConvRot)
+                Require(marker.GetProperty("convrot").GetBoolean() && marker.GetProperty("convrot_groupsize").GetInt32() == 64);
+            else
+                Require(!marker.TryGetProperty("convrot", out _) && !marker.TryGetProperty("convrot_groupsize", out _));
+        }
+
+        using var input = BinaryInput.Open(source);
+        using var registry = JsonSerializer.SerializeToDocument(new
+        {
+            architecture = "SD3", comfyVersion = "fixture", supportedDtypes = new[] { "float16" },
+            packingWeights = new[] { imageAttention, secondAttention, modulation },
+            packingFormats = new Dictionary<string, string[]> { ["int8_tensorwise"] = [secondAttention] },
+        });
+        input.AttachRegistryLayout(registry.RootElement);
+        var registered = Planning.Create(input, TargetFormat.Int8ConvRot, null);
+        Require(registered.Work.Where(item => item.Operation == Operation.ConvRot).Select(item => item.Input.Name)
+            .ToHashSet(StringComparer.Ordinal).SetEquals([imageAttention, modulation]));
+    }
+    finally { Environment.SetEnvironmentVariable("MFC_EVALUATION_PROFILE", profile); }
+});
 Check("INT8 ConvRot can mark exact linears for floating-point math without changing their compressed weights", () =>
 {
     const string name = "double_blocks.0.img_attn.qkv.weight";

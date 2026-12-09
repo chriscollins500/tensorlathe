@@ -64,10 +64,11 @@ internal static class Planning
             throw new ConversionException("This GGUF layout accepts a standalone denoiser.");
         if (target == TargetFormat.Float16 && (!NativeDiffusionLayouts.AllowsFp16(input.Architecture) || input.RegistryAllowsFp16 == false))
             throw new ConversionException("This architecture uses BF16 or FP32 in its native inference path.");
-        bool qualifiedNativeLayout = !fromRegistry && NativeDiffusionLayouts.Supports(input.Architecture, target) &&
+        bool qualifiedNativeLayout = input.RegistryPackingWeights is null && NativeDiffusionLayouts.Supports(input.Architecture, target) &&
             input.Kind is ArtifactKind.DiffusionModel or ArtifactKind.Checkpoint;
+        // A verified ComfyUI selection can supersede SD3's portable baseline mask.
         bool useQualifiedMask = input.Architecture == "ace1.5" ||
-            target is TargetFormat.ScaledFp8 or TargetFormat.Int8ConvRot &&
+            input.Architecture != "SD3" && target is TargetFormat.ScaledFp8 or TargetFormat.Int8ConvRot &&
             NativeDiffusionLayouts.Supports(input.Architecture, target);
         bool hasRegistryLayout = input.RegistryPackingWeights is not null && nativeEncoding is not null;
         HashSet<string>? protectedWeights = null;
@@ -83,7 +84,7 @@ internal static class Planning
                 target == TargetFormat.ScaledFp8 && input.Architecture == "sdxl" && input.Kind == ArtifactKind.Checkpoint);
         if (nativeEncoding is not null &&
             !qualifiedNativeLayout && !hasRegistryLayout && !existingRecipe)
-            throw new ConversionException("This packing recipe requires a recognized diffusion architecture and component.");
+            throw new ConversionException("This packed format needs a compatible tensor layout for the target loader.");
 
         var outputs = new List<OutputTensor>();
         var work = new List<TensorWork>();
@@ -116,7 +117,7 @@ internal static class Planning
                 NativeDiffusionLayouts.Quantizable(input.Architecture, name) :
                 IsModelLayer(name) && (input.Kind != ArtifactKind.Checkpoint ||
                     name.StartsWith("model.diffusion_model.", StringComparison.Ordinal));
-            if (useQualifiedMask) blocks &= NativeDiffusionLayouts.Quantizable(input.Architecture, source.Name);
+            if (useQualifiedMask) blocks &= NativeDiffusionLayouts.Quantizable(input.Architecture, name);
             int ggmlType = source.GgmlType;
             var dtype = source.Dtype;
             var shape = source.Shape;
