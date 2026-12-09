@@ -112,6 +112,17 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+      - name: Retain the unsigned rehearsal reports
+        if: github.ref_type == 'branch'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Unsigned Windows qualification reports
+          path: |
+            ${{ runner.temp }}/windows-preview-checks.json
+            ${{ runner.temp }}/installer-checks.json
+          if-no-files-found: error
+          retention-days: 90
+
   sign:
     name: Sign first-party binaries through SignPath
     if: github.repository == 'chriscollins500/tensorlathe' && github.ref_type == 'tag'
@@ -430,6 +441,15 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Retain the signed qualification reports
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Signed Windows qualification reports
+          path: |
+            ${{ runner.temp }}/downloaded-preview-checks.json
+            ${{ runner.temp }}/signed-installer-checks.json
+          if-no-files-found: error
+          retention-days: 90
 
   attest:
     needs: clean-smoke

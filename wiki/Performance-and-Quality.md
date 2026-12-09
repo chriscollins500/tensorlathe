@@ -9,9 +9,9 @@ A compact model can save disk space or graphics memory. It can also need differe
 | Speed | Measure typical work after loading and warming up the models. Keep the first request separate. |
 | Output quality | Use familiar prompts or inputs with matching settings. Difficult examples can reveal differences a simple test misses. |
 
-## Choose a search mode
+## Choose a conversion method
 
-- **Reference recipe** uses the available baseline method for the selected target.
+- **Direct conversion** uses the available baseline method for the selected target. Preview 2 calls it **Reference recipe**.
 - **Weight comparison** compares reconstruction on separate parts of the weights.
 - **Adaptive weight tuning** tests extra adjustments and checks them on disjoint samples.
 - **Runtime fidelity** can compare actual outputs against a compatible local runtime and original model. It requires the correct evaluation assets.

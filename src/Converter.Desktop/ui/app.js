@@ -238,7 +238,7 @@ function renderWorkbench() {
     ["Deep", "Weight comparison", "Standard preset"],
     ["Thorough", "Adaptive weight tuning", "Importance calibration"],
     ["Fidelity", "Runtime fidelity", "Compare on held-out text"],
-    ["Quick", "Reference recipe", "Reference recipe"]
+    ["Quick", "Direct conversion", "Direct conversion"]
   ]) {
     const option = depths.querySelector(`[value="${value}"]`);
     option.textContent = exl && value === "Thorough" ? "Deeper calibration" : exl && value === "Quick" ? "Short calibration" :
@@ -279,7 +279,7 @@ function renderOptions() {
     meter.value = t.estimatedBytes;
     meter.setAttribute("aria-label", t.label + " estimated size");
     const label = tag("span", t.label);
-    if (state.source.kind === "LanguageModel") label.append(tag("small", t.runtime, "secondary"));
+    label.append(tag("small", t.runtime, "secondary"));
     row.append(label, meter, tag("code", formatBytes(t.estimatedBytes)));
     list.append(row);
     if (oldFocus === t.format) row.focus({ preventScroll: true });
@@ -363,7 +363,7 @@ function schedulePlan() {
   const valid = state.source && state.destination && payload.exportName && payload.target &&
     (payload.target !== "Auto" || payload.maximumBytes || payload.gpuFit);
   set("fit-recipes", "");
-  set("plan-summary", valid ? "Checking the selected recipe…" : "");
+  set("plan-summary", valid ? "Checking the selected conversion…" : "");
   renderControls();
   if (!valid || state.running) return;
   planTimer = setTimeout(async () => {

@@ -26,13 +26,15 @@ Hosted acceptance uses a disposable standard-user profile on GitHub's Windows Se
 
 ## Prepare the GitHub preview
 
+The next installer preview is `v0.16.0-preview.3`. Use the [preview.3 release notes](releases/v0.16.0-preview.3.md) after the signed package passes verification. Until then, leave the public download pointing to the existing release.
+
 TensorLathe uses the account's private [GitHub project template](https://github.com/chriscollins500/github-project-template) at revision `93e65cce5e9ad10e898ff2235cad02bae58ba836`. It retains the starter's repository checks, issue forms, vulnerability reporting guidance, and disabled branch ruleset. The Pages workflow publishes the TensorLathe site with its exact-download verification.
 
 1. Use **Use this template → Create a new repository** to create `chriscollins500/tensorlathe`. Run `./eng/Stage-PublicSource.ps1 -Label github-template` and review the staged tree and its adjacent digest list. Use the staged tree as the repository contents for the initial TensorLathe import. It includes the application's source, website, adapted workflows, and notices.
 2. When ready to go public, set **Settings → Pages → Source** to **GitHub Actions**. Set the repository homepage to `https://chriscollins500.github.io/tensorlathe/` when the site is live. The portfolio schedule discovers independent public repositories owned by `chriscollins500`.
 3. Open a test pull request and confirm the hosted Windows and Linux checks, dependency review, and CodeQL jobs. Import `.github/rulesets/default-branch.json`. Verify the check names and source shown on the pull request before activating the rule. Configure tag protection separately for preview tags.
 4. Run **Build, sign, and attest Windows preview** from the default branch for an unsigned rehearsal. For an official Windows preview, use a protected `v<Version>` tag matching `Directory.Build.props` at the approved commit. Approve the application, MSI, and setup EXE signing requests in order. The verified release assets appear under **Attested Windows preview**. [Signing setup](CODE_SIGNING.md#github-and-signpath-setup)
-5. Create a GitHub **prerelease** at that tag. Attach the exact `TensorLathe-windows-x64.zip`, `TensorLathe-windows-x64.msi`, `TensorLathe-windows-x64-setup.exe`, `SHA256SUMS.txt`, and `SHA256SUMS-installers.txt` from the successful run. Verify the draft downloads, then publish after qualification.
+5. Create a GitHub **prerelease** at that tag. Attach the exact `TensorLathe-windows-x64.zip`, `TensorLathe-windows-x64.msi`, `TensorLathe-windows-x64-setup.exe`, `SHA256SUMS.txt`, and `SHA256SUMS-installers.txt` from the successful run. Keep the run's **Signed Windows qualification reports** with the release evidence. Verify the draft downloads, then publish after qualification.
 6. Download each published asset. Verify its expected digest, tag and source commit against the release workflow.
 
 ```powershell
