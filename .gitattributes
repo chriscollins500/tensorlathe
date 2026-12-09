@@ -4,3 +4,5 @@ eng/licenses/** -text
 eng/third-party/** -text
 *.spv binary
 *.webp binary
+*.webm binary
+*.mp4 binary

@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { digest, siteIdentity } from './build.mjs';
+import { digest, siteAssets, siteIdentity } from './build.mjs';
+
+const mediaTypes = {
+  '.mp4': 'video/mp4',
+  '.png': 'image/png',
+  '.webm': 'video/webm',
+  '.webp': 'image/webp',
+};
 
 function verifyPage(html, page, manifest, home) {
   const expectedPaths = new Set([manifest.basePath, ...Object.keys(manifest.files).map(path => manifest.basePath + path)]);
@@ -24,7 +31,7 @@ function verifyPage(html, page, manifest, home) {
       downloads.set(item.downloadUrl, name.endsWith('-setup.exe') ? 2 : 1);
     }
   }
-  for (const [, href] of html.matchAll(/\b(?:src|href)="([^"]+)"/g)) {
+  for (const [, href] of html.matchAll(/\b(?:src|href|poster)="([^"]+)"/g)) {
     const target = new URL(href, document);
     assert.equal(target.protocol, 'https:', `${href} has a permitted URL scheme`);
     if (target.origin === base.origin) {
@@ -50,7 +57,7 @@ export async function verifySite({ dir, url }) {
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
   assert.equal(manifest.schema, 1);
   assert.equal(manifest.basePath, siteIdentity(manifest.repository).basePath);
-  const expected = ['404.html', 'assets/benchmark.js', 'assets/site.css', 'assets/workbench.webp', 'index.html'];
+  const expected = ['404.html', 'index.html', ...siteAssets].sort();
   assert.deepEqual(Object.keys(manifest.files).sort(), expected, 'The manifest covers every deployed file except itself');
   const paths = (await readdir(dir, { recursive: true, withFileTypes: true }))
     .filter(item => !item.isDirectory())
@@ -66,26 +73,34 @@ export async function verifySite({ dir, url }) {
   const home = files.get('index.html').toString('utf8');
   verifyPage(home, 'index.html', manifest, home);
   verifyPage(files.get('404.html').toString('utf8'), '404.html', manifest, home);
+  const css = files.get('assets/site.css').toString('utf8');
+  for (const [, target] of css.matchAll(/\burl\(["']?([^"')]+)["']?\)/g)) {
+    assert.ok(siteAssets.includes(`assets/${target}`), `The stylesheet asset is on the deploy allowlist: ${target}`);
+  }
 
+  let verifiedRoutes = 0;
   if (url) {
     const base = new URL(url);
     assert.equal(base.pathname, manifest.basePath, 'The deployment URL must use the repository Pages subpath');
-    const routes = new Map([
+    const routes = [
       ['', [200, files.get('index.html')]],
-      ['assets/benchmark.js', [200, files.get('assets/benchmark.js')]],
-      ['assets/site.css', [200, files.get('assets/site.css')]],
-      ['assets/workbench.webp', [200, files.get('assets/workbench.webp')]],
+      ...siteAssets.map(path => [path, [200, files.get(path)]]),
       ['deployment.json', [200, manifestBytes]],
       ['__not-found__/nested/', [404, files.get('404.html')]],
-    ]);
+    ];
     for (const [path, [status, contents]] of routes) {
       const remote = new URL(path, base);
       const response = await fetch(remote, { redirect: 'error', signal: AbortSignal.timeout(30000) });
       assert.equal(response.status, status, `${remote.href} serves the expected status`);
+      const expectedType = mediaTypes[extname(path)];
+      if (expectedType) {
+        assert.equal(response.headers.get('content-type')?.split(';', 1)[0].trim(), expectedType, `${remote.href} serves the expected media type`);
+      }
       assert.equal(digest(Buffer.from(await response.arrayBuffer())), digest(contents), `${remote.href} serves the expected bytes`);
     }
+    verifiedRoutes = routes.length;
   }
-  return { basePath: manifest.basePath, verifiedFiles: expected.length, verifiedRoutes: url ? 6 : 0 };
+  return { basePath: manifest.basePath, verifiedFiles: expected.length, verifiedRoutes };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
