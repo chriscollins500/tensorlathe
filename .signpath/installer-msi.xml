@@ -1,0 +1,7 @@
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <msi-file path="TensorLathe-windows-x64.msi" subject="TensorLathe" author="TensorLathe">
+      <authenticode-sign />
+    </msi-file>
+  </zip-file>
+</artifact-configuration>

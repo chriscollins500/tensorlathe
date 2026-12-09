@@ -1,0 +1,107 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="TensorLathe" Manufacturer="TensorLathe" Version="$(var.MsiVersion)" ProductCode="$(var.ProductCode)"
+           UpgradeCode="{D2B940D4-2F0D-45C8-A3F9-46F71953A5FB}" Scope="perUser"
+           InstallerVersion="500">
+    <SummaryInformation Description="TensorLathe" Manufacturer="TensorLathe" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of TensorLathe is already installed."
+                  Schedule="afterInstallInitialize" MigrateFeatures="no" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="TENSORLATHE_VERSION" Value="$(var.AppVersion)" />
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <Property Id="INSTALLDESKTOPSHORTCUT" Secure="yes" />
+    <Property Id="TENSORLATHE_PRIOR_DESKTOP">
+      <RegistrySearch Id="ExistingDesktopShortcut" Root="HKCU" Key="Software\TensorLathe\Installer"
+                      Name="DesktopShortcut" Type="raw" />
+    </Property>
+    <SetProperty Id="INSTALLDESKTOPSHORTCUT" Action="RestoreDesktopPreference" After="AppSearch" Sequence="both"
+                 Value="1" Condition="NOT INSTALLDESKTOPSHORTCUT AND TENSORLATHE_PRIOR_DESKTOP = &quot;1&quot;" />
+    <SetProperty Id="DesktopChoice" Before="CostInitialize" Sequence="ui" Value="1"
+                 Condition="INSTALLDESKTOPSHORTCUT = &quot;1&quot;" />
+    <Launch Condition="NOT ALLUSERS" Message="TensorLathe can only be installed for your user account." />
+    <Launch Condition="NOT INSTALLDESKTOPSHORTCUT OR INSTALLDESKTOPSHORTCUT = &quot;1&quot; OR INSTALLDESKTOPSHORTCUT = &quot;0&quot;"
+            Message="INSTALLDESKTOPSHORTCUT accepts 1 to create a desktop shortcut or 0 to skip it." />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="LocalPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="TensorLathe" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="*">
+        <Shortcut Id="TensorLatheDesktopShortcut" Name="TensorLathe" Target="[#MainExecutable]"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\TensorLathe\Installer" Name="DesktopShortcut"
+                       Type="string" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut Id="TensorLatheShortcut" Name="TensorLathe" Target="[#MainExecutable]"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\TensorLathe\Installer" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="TensorLathe" Title="TensorLathe" Level="1">
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentGroupRef Id="TensorLatheFiles" />
+    </Feature>
+    <Feature Id="DesktopShortcutFeature" Title="Desktop shortcut" Display="hidden" Level="2">
+      <Level Value="1" Condition="INSTALLDESKTOPSHORTCUT = &quot;1&quot;" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+
+    <CustomAction Id="LaunchTensorLathe" FileRef="MainExecutable" ExeCommand=""
+                  Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <Property Id="DefaultUIFont" Value="InstallerBody" />
+    <UI>
+      <TextStyle Id="InstallerBody" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="InstallerTitle" FaceName="Segoe UI" Size="15" Bold="yes" />
+      <Dialog Id="ConfirmInstall" Title="TensorLathe Setup" Width="320" Height="132">
+        <Control Id="Heading" Type="Text" X="16" Y="13" Width="288" Height="23" Text="{\InstallerTitle}Install TensorLathe" />
+        <Control Id="Description" Type="Text" X="16" Y="42" Width="288" Height="42"
+                 Text="TensorLathe will be available from your Start menu. This installation is for your Windows account." />
+        <Control Id="AddDesktopShortcut" Type="CheckBox" X="16" Y="76" Width="288" Height="16"
+                 Property="DesktopChoice" CheckBoxValue="1" Text="Create a desktop shortcut" />
+        <Control Id="Install" Type="PushButton" X="170" Y="103" Width="64" Height="18" Default="yes" Text="Install">
+          <Publish Property="INSTALLDESKTOPSHORTCUT" Value="1" Condition="DesktopChoice" Order="1" />
+          <Publish Property="INSTALLDESKTOPSHORTCUT" Value="0" Condition="NOT DesktopChoice" Order="2" />
+          <Publish Event="EndDialog" Value="Return" Order="3" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="240" Y="103" Width="64" Height="18" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <Dialog Id="InstallProgress" Title="TensorLathe Setup" Width="320" Height="94" Modeless="yes">
+        <Control Id="Heading" Type="Text" X="16" Y="13" Width="288" Height="23" TabSkip="no"
+                 Text="{\InstallerTitle}Installing TensorLathe" />
+        <Control Id="Progress" Type="ProgressBar" X="16" Y="62" Width="288" Height="10">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+      </Dialog>
+      <Dialog Id="InstallComplete" Title="TensorLathe Setup" Width="320" Height="132">
+        <Control Id="Heading" Type="Text" X="16" Y="13" Width="288" Height="23" Text="{\InstallerTitle}TensorLathe is ready" />
+        <Control Id="Description" Type="Text" X="16" Y="42" Width="288" Height="42"
+                 Text="Open TensorLathe from your Start menu." />
+        <Control Id="LaunchApp" Type="CheckBox" X="16" Y="76" Width="288" Height="16"
+                 Property="RunAfterSetup" CheckBoxValue="1" Text="Run TensorLathe now"
+                 HideCondition="WIX_UPGRADE_DETECTED" />
+        <Control Id="Finish" Type="PushButton" X="240" Y="103" Width="64" Height="18" Default="yes" Text="Finish">
+          <Publish Event="EndDialog" Value="Return" Order="1" />
+          <Publish Event="DoAction" Value="LaunchTensorLathe"
+                   Condition="RunAfterSetup = &quot;1&quot; AND NOT Installed AND NOT WIX_UPGRADE_DETECTED AND &amp;TensorLathe = 3"
+                   Order="2" />
+        </Control>
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="ConfirmInstall" Before="CostFinalize" Condition="NOT Installed" />
+        <Show Dialog="InstallProgress" Before="ExecuteAction" Condition="NOT Installed" />
+        <Show Dialog="InstallComplete" OnExit="success" Condition="NOT Installed" />
+      </InstallUISequence>
+    </UI>
+  </Package>
+</Wix>

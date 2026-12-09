@@ -5,10 +5,12 @@ TensorLathe is a local desktop workbench for converting model weights. The previ
 ## Open the app
 
 1. Use Windows 11 x64. Install the [.NET 10 Desktop Runtime for x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) and the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if needed.
-2. Extract the entire ZIP into a writable folder. Open `ModelFormatConverter.exe`.
+2. If the release includes installers, run the setup EXE or the MSI. Both install the same application for your Windows account without administrator access. Setup offers an optional desktop shortcut and can open TensorLathe when you finish. The Start menu shortcut is always included. For the portable ZIP, extract it into a writable folder and open `ModelFormatConverter.exe`.
 3. Open a supported safetensors file or shard index. Choose a destination format in **Manual**, then select a new output folder and convert.
 
-The CLI is in `cli/`. To use the optional REST and MCP host in `server/`, also install the [ASP.NET Core 10 Runtime for x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). See `INTEGRATIONS.md` in the extracted package.
+The CLI is in `cli/`. To use the optional REST and MCP host in `server/`, also install the [ASP.NET Core 10 Runtime for x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). See `INTEGRATIONS.md` in the application folder. Remove an installed copy from **Settings**, under **Apps** and **Installed apps**.
+
+For an unattended install with a desktop shortcut, use `msiexec /i TensorLathe-windows-x64.msi INSTALLDESKTOPSHORTCUT=1 /qn /norestart` or `TensorLathe-windows-x64-setup.exe /quiet /desktopshortcut`. Unattended setup leaves the application closed.
 
 ## What this build includes
 
@@ -20,11 +22,11 @@ Advanced GGUF language workflows, EXL2 and EXL3, ONNX, and model-level fidelity 
 
 ## Verify the download
 
-The public preview workflow produces GitHub build provenance for the exact ZIP and its SHA-256 list. The initial preview is Authenticode unsigned. The Windows signature and the GitHub attestation each have their own verification step.
+The public preview workflow produces GitHub build provenance for the exact download files and their SHA-256 lists. For a signed release, use `Get-AuthenticodeSignature` on the MSI or setup EXE and check that the signature is valid and identifies SignPath Foundation. The initial ZIP preview is Authenticode unsigned.
 
 ```powershell
 Get-FileHash ./TensorLathe-windows-x64.zip -Algorithm SHA256
 gh attestation verify TensorLathe-windows-x64.zip --repo chriscollins500/tensorlathe --signer-workflow chriscollins500/tensorlathe/.github/workflows/windows-preview.yml --deny-self-hosted-runners
 ```
 
-Use the full GitHub release SHA-256 and follow any compatibility limits shown for that release. The application source is MIT-licensed. The archive includes its license and the notices for included components.
+Substitute the name of your download for the ZIP name in both commands. Compare the digest to the matching checksum list from GitHub Releases. The Windows packages include the MIT license and the notices for their included components.

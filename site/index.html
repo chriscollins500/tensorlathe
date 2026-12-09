@@ -126,12 +126,13 @@
         </div>
         <div class="setup-grid">
           <ol class="steps">
-            <li><strong>Extract the Windows ZIP.</strong><span>Keep the extracted folders together and open <code>ModelFormatConverter.exe</code>.</span></li>
+            <li><strong>Open TensorLathe.</strong><span>{{startWindows}}</span></li>
             <li><strong>Inspect a source.</strong><span>Open a supported local safetensors file or shard index and choose an available target.</span></li>
             <li><strong>Export to a new folder.</strong><span>Keep the converted weights and JSON report together. Verify before moving the result to your runtime.</span></li>
           </ol>
           <div class="release-card" id="downloads" aria-labelledby="download-title">
             <h3 id="download-title">Windows x64 download</h3>
+            {{installerOptions}}
             {{releaseCard}}
             <p><a href="#code-signing-policy">Code signing policy</a></p>
             <p><a href="https://dotnet.microsoft.com/en-us/download/dotnet/10.0">Get .NET Desktop Runtime 10 <span aria-hidden="true">↗</span></a></p>
@@ -169,13 +170,13 @@
       <section class="section verification" id="verification" aria-labelledby="verify-title">
         <div>
           <h2 id="verify-title">Verify a release</h2>
-          <p>Check the SHA-256 digest in the release notes. Once GitHub publishes provenance for a ZIP, run the command below on that exact download.</p>
+          <p>Check the SHA-256 digest in the release notes. Use the command below and substitute the filename for the Windows download you want to verify.</p>
           <pre><code>{{verifyCommand}}</code></pre>
           <p class="context-note"><a href="https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations">GitHub artifact attestation guide <span aria-hidden="true">↗</span></a></p>
         </div>
         <div id="code-signing-policy">
           <h3>Code signing policy</h3>
-          <p>The current Windows preview is Authenticode unsigned. TensorLathe is preparing to use SignPath.io for free code signing with certificates issued to SignPath Foundation, subject to approval. Future signed releases will identify the signer in their release notes.</p>
+          <p>{{signingStatus}}</p>
           <p><a href="{{repoUrl}}/blob/HEAD/docs/CODE_SIGNING.md">Review the signing workflow and maintainer roles</a>.</p>
           <h3 id="privacy">Privacy</h3>
           <p>TensorLathe processes model weights and conversion receipts on your computer. When you request a model download, the app contacts your selected provider. The application does not collect telemetry or send crash reports. See the <a href="{{repoUrl}}/blob/HEAD/docs/CODE_SIGNING.md#privacy">privacy policy</a> for the site and integrations.</p>

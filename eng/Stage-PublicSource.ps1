@@ -13,13 +13,13 @@ if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$') {
 }
 
 $excludeDirectories = @('.git', '.deps', '.scratch', 'bin', 'obj', 'dist', 'node_modules', '__pycache__')
-$extensions = @('.cjs', '.comp', '.cs', '.csproj', '.css', '.gif', '.html', '.ico', '.jpg', '.js', '.json', '.lock',
-    '.md', '.mjs', '.png', '.ps1', '.py', '.svg', '.txt', '.webp', '.woff2', '.xml', '.yml', '.yaml')
+$extensions = @('.c', '.cjs', '.comp', '.cs', '.csproj', '.css', '.gif', '.html', '.ico', '.jpg', '.js', '.json', '.lock',
+    '.manifest', '.md', '.mjs', '.png', '.ps1', '.py', '.svg', '.txt', '.webp', '.woff2', '.wxs', '.xml', '.yml', '.yaml')
 $textExtensions = $extensions | Where-Object { $_ -notin '.gif', '.ico', '.jpg', '.png', '.webp', '.woff2' }
 $sensitiveText = '(?i)(?:[a-z]:[\\/]users[\\/][^<>\/]+[\\/]|[a-z]:[\\/]codex[\\/]|(?:gh[pousr]_[a-z0-9]{30,}|github_pat_[a-z0-9_]{30,}|hf_[a-z0-9]{24,})|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)'
 
 $roots = '.gitattributes', '.gitignore', '.node-version', 'Directory.Build.props', 'global.json', 'INTEGRATIONS.md', 'LICENSE',
-    'NuGet.Config', 'README.md', 'SECURITY.md', 'THIRD-PARTY-NOTICES.md', '.github', '.signpath', 'docs', 'eng', 'scripts', 'site', 'src',
+    'NuGet.Config', 'README.md', 'SECURITY.md', 'THIRD-PARTY-NOTICES.md', '.github', '.signpath', 'docs', 'eng', 'installer', 'scripts', 'site', 'src',
     'tests', 'workers'
 $pending = [Collections.Generic.Stack[IO.FileSystemInfo]]::new()
 foreach ($relative in $roots) {

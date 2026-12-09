@@ -33,6 +33,9 @@ jobs:
           - language: csharp
             runner: windows-2025
             build-mode: manual
+          - language: c-cpp
+            runner: windows-2025
+            build-mode: manual
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     permissions:
@@ -43,7 +46,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
-        if: matrix.language == 'csharp'
+        if: matrix.language == 'csharp' || matrix.language == 'c-cpp'
         with:
           global-json-file: global.json
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
@@ -58,6 +61,14 @@ jobs:
             dotnet build "src/$project/$project.csproj" --configuration Release --no-incremental
             if ($LASTEXITCODE -ne 0) { throw "$project build failed with exit code $LASTEXITCODE." }
           }
+      - name: Compile the native Windows setup executable
+        if: matrix.language == 'c-cpp'
+        shell: pwsh
+        run: |
+          ./eng/Build.ps1 -PublicPreview
+          $preview = @(Get-ChildItem -LiteralPath artifacts -File -Filter 'TensorLathe-windows-x64-preview-*.zip')
+          if ($preview.Count -ne 1) { throw 'Expected one Windows preview for the setup build.' }
+          ./eng/Build-WindowsInstallers.ps1 -Archive $preview[0].FullName -OutputDirectory (Join-Path $env:RUNNER_TEMP 'codeql-installers')
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}

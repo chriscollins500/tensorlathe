@@ -20,7 +20,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -49,6 +49,16 @@ jobs:
           $preview = @(Get-ChildItem -LiteralPath artifacts -File -Filter 'TensorLathe-windows-x64-preview-*.zip')
           if ($preview.Count -ne 1) { throw 'Expected one Windows preview fixture.' }
           ./tests/Test-WindowsPreviewSigning.ps1 -UnsignedArchive $preview[0].FullName
+      - name: Exercise both installers on a standard-user Windows profile
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $preview = @(Get-ChildItem -LiteralPath artifacts -File -Filter 'TensorLathe-windows-x64-preview-*.zip')
+          if ($preview.Count -ne 1) { throw 'Expected one Windows preview fixture.' }
+          $installers = Join-Path $env:RUNNER_TEMP 'checked-installers'
+          ./eng/Build-WindowsInstallers.ps1 -Archive $preview[0].FullName -OutputDirectory $installers
+          ./tests/Test-WindowsInstallerSigning.ps1 -InstallerDirectory $installers
+          ./tests/Test-WindowsInstallersInHostedProfile.ps1 -Archive $preview[0].FullName -InstallerDirectory $installers -ReportPath (Join-Path $env:RUNNER_TEMP 'installer-checks.json')
 
   dependency-review:
     name: Review dependencies
