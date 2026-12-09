@@ -55,15 +55,22 @@ jobs:
         run: |
           tag=$(node -p "require('./dist/deployment.json').release?.tag ?? ''")
           if [[ -z "$tag" ]]; then exit 0; fi
-          expected=$(node -p "require('./dist/deployment.json').release.checksum")
-          asset=TensorLathe-windows-x64.zip
           directory="$RUNNER_TEMP/tensorlathe-download"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$directory"
-          printf '%s  %s\n' "$expected" "$directory/$asset" | sha256sum --check
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
-          gh attestation verify "$directory/$asset" --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/windows-preview.yml" \
-            --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners
+          for asset in TensorLathe-windows-x64.zip TensorLathe-windows-x64.msi TensorLathe-windows-x64-setup.exe; do
+            expected=$(node -e '
+              const release = require("./dist/deployment.json").release;
+              const asset = process.argv[1];
+              const checksum = asset.endsWith(".zip") ? release.checksum : release.installers?.[asset]?.checksum;
+              if (checksum) console.log(checksum);
+            ' "$asset")
+            if [[ -z "$expected" && "$asset" != *.zip ]]; then continue; fi
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$directory"
+            printf '%s  %s\n' "$expected" "$directory/$asset" | sha256sum --check --strict
+            gh attestation verify "$directory/$asset" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/windows-preview.yml" \
+              --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners
+          done
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: steps.pages.outputs.ready == 'true'
         with:

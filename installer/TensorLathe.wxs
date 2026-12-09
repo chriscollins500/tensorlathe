@@ -1,0 +1,71 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="TensorLathe" Manufacturer="TensorLathe" Version="$(var.MsiVersion)" ProductCode="$(var.ProductCode)"
+           UpgradeCode="{D2B940D4-2F0D-45C8-A3F9-46F71953A5FB}" Scope="perUser"
+           InstallerVersion="500">
+    <SummaryInformation Description="TensorLathe" Manufacturer="TensorLathe" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of TensorLathe is already installed."
+                  Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="TENSORLATHE_VERSION" Value="$(var.AppVersion)" />
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <Launch Condition="NOT ALLUSERS" Message="TensorLathe can only be installed for your user account." />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="LocalPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="TensorLathe" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut Id="TensorLatheShortcut" Name="TensorLathe" Target="[#MainExecutable]"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\TensorLathe\Installer" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="TensorLathe" Title="TensorLathe" Level="1">
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentGroupRef Id="TensorLatheFiles" />
+    </Feature>
+
+    <Property Id="DefaultUIFont" Value="InstallerBody" />
+    <UI>
+      <TextStyle Id="InstallerBody" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="InstallerTitle" FaceName="Segoe UI" Size="15" Bold="yes" />
+      <Dialog Id="ConfirmInstall" Title="TensorLathe Setup" Width="320" Height="132">
+        <Control Id="Heading" Type="Text" X="16" Y="13" Width="288" Height="23" Text="{\InstallerTitle}Install TensorLathe" />
+        <Control Id="Description" Type="Text" X="16" Y="42" Width="288" Height="42"
+                 Text="TensorLathe will be available from your Start menu. This installation is for your Windows account." />
+        <Control Id="Install" Type="PushButton" X="170" Y="103" Width="64" Height="18" Default="yes" Text="Install">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="240" Y="103" Width="64" Height="18" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <Dialog Id="InstallProgress" Title="TensorLathe Setup" Width="320" Height="94" Modeless="yes">
+        <Control Id="Heading" Type="Text" X="16" Y="13" Width="288" Height="23" TabSkip="no"
+                 Text="{\InstallerTitle}Installing TensorLathe" />
+        <Control Id="Progress" Type="ProgressBar" X="16" Y="62" Width="288" Height="10">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+      </Dialog>
+      <Dialog Id="InstallComplete" Title="TensorLathe Setup" Width="320" Height="132">
+        <Control Id="Heading" Type="Text" X="16" Y="13" Width="288" Height="23" Text="{\InstallerTitle}TensorLathe is ready" />
+        <Control Id="Description" Type="Text" X="16" Y="42" Width="288" Height="42"
+                 Text="Open TensorLathe from your Start menu." />
+        <Control Id="Finish" Type="PushButton" X="240" Y="103" Width="64" Height="18" Default="yes" Cancel="yes" Text="Finish">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="ConfirmInstall" Before="InstallProgress" Condition="NOT Installed" />
+        <Show Dialog="InstallProgress" Before="ExecuteAction" Condition="NOT Installed" />
+        <Show Dialog="InstallComplete" OnExit="success" Condition="NOT Installed" />
+      </InstallUISequence>
+    </UI>
+  </Package>
+</Wix>

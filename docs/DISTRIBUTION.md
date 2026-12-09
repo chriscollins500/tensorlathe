@@ -39,7 +39,11 @@ The earlier archives below are local test artifacts. Distribution of those exist
 
 ## SignPath scope
 
-The application for free signing should describe the released preview package, its public automated source-to-binary workflow, and the first-party EXEs and DLLs to sign. Keep upstream binaries' existing signatures. SignPath evaluates the package, project reputation, and signing policy independently of redistribution permissions. [SignPath eligibility and signing scope](https://signpath.org/terms)
+The application for free signing covers the current preview ZIP and the planned per-user MSI and setup EXE. The automated workflow submits the first-party EXEs and DLLs, followed by the installer files. Each installer contains the reviewed third-party files. Signing the installer preserves their bytes and any existing signatures. SignPath evaluates the package, project reputation, and signing policy independently of redistribution permissions. [SignPath eligibility and signing scope](https://signpath.org/terms)
+
+## Installer tooling
+
+WiX CLI 5.0.2 compiles the MSI from TensorLathe's own authoring. The MSI uses Windows Installer dialogs and actions and carries the same payload and notices as the portable ZIP. The setup EXE uses Windows Installer through the operating system and embeds the exact MSI. It statically links the release C runtime through the Visual C++ build tools. The installers leave desktop, WebView2, and ASP.NET runtime setup to their original providers. [Pinned WiX source and license](https://github.com/wixtoolset/wix/tree/aa65968c419420d32e3e1b647aea0082f5ca5b78) · [Microsoft C runtime documentation](https://learn.microsoft.com/en-us/cpp/c-runtime-library/crt-library-features) · [Visual Studio redistribution terms](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution)
 
 ## Preview verification
 

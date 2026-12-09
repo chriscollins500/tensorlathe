@@ -73,6 +73,7 @@ jobs:
           name: Unsigned first-party signing input
           path: ${{ runner.temp }}/first-party-signing-input
           if-no-files-found: error
+          archive: true
           retention-days: 7
       - name: Upload the unsigned package for release assembly
         if: github.ref_type == 'tag'
@@ -83,6 +84,24 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Build and test the unsigned installers
+        if: github.ref_type == 'branch'
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'unsigned-preview'
+          $zip = Join-Path $folder 'TensorLathe-windows-x64.zip'
+          $installers = Join-Path $env:RUNNER_TEMP 'unsigned-installers'
+          ./eng/Build-WindowsInstallers.ps1 -Archive $zip -OutputDirectory $installers
+          ./tests/Test-WindowsInstallerSigning.ps1 -InstallerDirectory $installers
+          ./tests/Test-WindowsInstallersInHostedProfile.ps1 -Archive $zip -InstallerDirectory $installers -ReportPath (Join-Path $env:RUNNER_TEMP 'installer-checks.json')
+          $names = @('TensorLathe-windows-x64.msi', 'TensorLathe-windows-x64-setup.exe')
+          $checksums = foreach ($name in $names) {
+            $file = Join-Path $installers $name
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            Copy-Item -LiteralPath $file -Destination $folder
+            "$hash  $name"
+          }
+          [IO.File]::WriteAllText((Join-Path $folder 'SHA256SUMS-installers.txt'), ($checksums -join [char]10) + [char]10)
       - name: Upload the unsigned rehearsal
         if: github.ref_type == 'branch'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -111,10 +130,13 @@ jobs:
           SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
           SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
           SIGNPATH_ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          SIGNPATH_MSI_ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_MSI_ARTIFACT_CONFIGURATION_SLUG }}
+          SIGNPATH_SETUP_ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_SETUP_ARTIFACT_CONFIGURATION_SLUG }}
         run: |
           if [[ "$HAS_SIGNPATH_TOKEN" != true || -z "$SIGNPATH_ORGANIZATION_ID" ||
                 -z "$SIGNPATH_PROJECT_SLUG" || -z "$SIGNPATH_SIGNING_POLICY_SLUG" ||
-                -z "$SIGNPATH_ARTIFACT_CONFIGURATION_SLUG" ]]; then
+                -z "$SIGNPATH_ARTIFACT_CONFIGURATION_SLUG" || -z "$SIGNPATH_MSI_ARTIFACT_CONFIGURATION_SLUG" ||
+                -z "$SIGNPATH_SETUP_ARTIFACT_CONFIGURATION_SLUG" ]]; then
             echo "::error::Configure the SignPath secret and variables on the windows-signing environment after approval."
             exit 1
           fi
@@ -143,16 +165,21 @@ jobs:
           retention-days: 7
 
   assemble:
-    name: Verify signatures and assemble the release ZIP
+    name: Verify signatures and build the ZIP and per-user MSI
     needs: sign
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      signing_artifact_id: ${{ steps.upload-msi.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+        with:
+          global-json-file: global.json
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         with:
           name: Unsigned Windows preview input
@@ -188,16 +215,153 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Build the MSI from the verified signed portable package
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'signed-preview/TensorLathe-windows-x64.zip'
+          $directory = Join-Path $env:RUNNER_TEMP 'unsigned-msi'
+          ./eng/Build-WindowsInstallers.ps1 -Archive $zip -OutputDirectory $directory -MsiOnly
+      - name: Upload the MSI signing input
+        id: upload-msi
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Unsigned Windows MSI signing input
+          path: ${{ runner.temp }}/unsigned-msi/TensorLathe-windows-x64.msi
+          if-no-files-found: error
+          archive: true
+          compression-level: 0
+          retention-days: 7
 
-  clean-smoke:
-    name: Verify the ZIP on a fresh Windows runner
+  sign-msi:
+    name: Sign the Windows MSI through SignPath
+    if: github.repository == 'chriscollins500/tensorlathe' && github.ref_type == 'tag'
     needs: assemble
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: windows-signing
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Request and await MSI Authenticode signing
+        uses: SignPath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_MSI_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ needs.assemble.outputs.signing_artifact_id }}
+          wait-for-completion: 'true'
+          wait-for-completion-timeout-in-seconds: '3600'
+          output-artifact-directory: ${{ runner.temp }}/returned-msi
+          skip-decompress: 'true'
+      - name: Upload the MSI signing response
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Windows MSI signing response
+          path: ${{ runner.temp }}/returned-msi
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  build-setup:
+    name: Verify the MSI and build the per-user setup EXE
+    needs: sign-msi
     runs-on: windows-2025
     timeout-minutes: 15
     permissions:
       contents: read
     outputs:
+      signing_artifact_id: ${{ steps.upload-setup.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: Unsigned Windows MSI signing input
+          path: ${{ runner.temp }}/unsigned-msi
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: Windows MSI signing response
+          path: ${{ runner.temp }}/returned-msi
+      - name: Verify the signed MSI and embed its exact bytes
+        shell: pwsh
+        run: |
+          $name = 'TensorLathe-windows-x64.msi'
+          $original = Join-Path $env:RUNNER_TEMP "unsigned-msi/$name"
+          $returned = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'returned-msi') -Force)
+          if ($returned.Count -ne 1 -or $returned[0].PSIsContainer) { throw 'Expected one MSI signing response.' }
+          $folder = Join-Path $env:RUNNER_TEMP 'verified-msi'
+          New-Item -Path $folder -ItemType Directory | Out-Null
+          ./eng/Test-WindowsInstallerSignatures.ps1 -Mode Msi -Publisher 'SignPath Foundation' -UnsignedArtifact $original -SignedArchive $returned[0].FullName -InstallerDirectory $folder
+          ./eng/Build-WindowsInstallers.ps1 -Msi (Join-Path $folder $name) -OutputDirectory (Join-Path $env:RUNNER_TEMP 'unsigned-setup')
+      - name: Upload the verified signed MSI
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Signed Windows MSI candidate
+          path: ${{ runner.temp }}/verified-msi/TensorLathe-windows-x64.msi
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Upload the setup EXE signing input
+        id: upload-setup
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Unsigned Windows setup EXE signing input
+          path: ${{ runner.temp }}/unsigned-setup/TensorLathe-windows-x64-setup.exe
+          if-no-files-found: error
+          archive: true
+          compression-level: 0
+          retention-days: 7
+
+  sign-setup:
+    name: Sign the Windows setup EXE through SignPath
+    if: github.repository == 'chriscollins500/tensorlathe' && github.ref_type == 'tag'
+    needs: [build, build-setup]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: windows-signing
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Request and await setup EXE Authenticode signing
+        uses: SignPath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_SETUP_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ needs.build-setup.outputs.signing_artifact_id }}
+          parameters: |
+            version: ${{ toJSON(needs.build.outputs.product_version) }}
+          wait-for-completion: 'true'
+          wait-for-completion-timeout-in-seconds: '3600'
+          output-artifact-directory: ${{ runner.temp }}/returned-setup
+          skip-decompress: 'true'
+      - name: Upload the setup EXE signing response
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Windows setup EXE signing response
+          path: ${{ runner.temp }}/returned-setup
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  clean-smoke:
+    name: Verify the ZIP and install both signed formats on a fresh Windows runner
+    needs: [build, sign-setup]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
       verified_sha256: ${{ steps.verify.outputs.sha256 }}
+      verified_msi_sha256: ${{ steps.verify.outputs.msi_sha256 }}
+      verified_setup_sha256: ${{ steps.verify.outputs.setup_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -208,12 +372,26 @@ jobs:
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         with:
           name: Signed Windows preview candidate
-          path: ${{ runner.temp }}/downloaded-preview
-      - name: Reverify the archive and run the packaged executables
+          path: ${{ runner.temp }}/verified-release
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: Signed Windows MSI candidate
+          path: ${{ runner.temp }}/verified-release
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: Unsigned Windows setup EXE signing input
+          path: ${{ runner.temp }}/unsigned-setup
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: Windows setup EXE signing response
+          path: ${{ runner.temp }}/returned-setup
+      - name: Reverify the signed files and exercise both installers as a standard user
         id: verify
         shell: pwsh
+        env:
+          EXPECTED_PRODUCT_VERSION: ${{ needs.build.outputs.product_version }}
         run: |
-          $download = Join-Path $env:RUNNER_TEMP 'downloaded-preview'
+          $download = Join-Path $env:RUNNER_TEMP 'verified-release'
           $zip = Join-Path $download 'TensorLathe-windows-x64.zip'
           $sums = @(Get-Content -LiteralPath (Join-Path $download 'SHA256SUMS.txt'))
           $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -222,7 +400,36 @@ jobs:
           }
           ./eng/Sign-WindowsPreview.ps1 -Mode Verify -Archive $zip -Publisher 'SignPath Foundation'
           ./eng/Test-PublicPreview.ps1 -Archive $zip -ReportPath (Join-Path $env:RUNNER_TEMP 'downloaded-preview-checks.json')
+          $msiName = 'TensorLathe-windows-x64.msi'
+          $setupName = 'TensorLathe-windows-x64-setup.exe'
+          $setupInput = Join-Path $env:RUNNER_TEMP "unsigned-setup/$setupName"
+          $returned = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'returned-setup') -Force)
+          if ($returned.Count -ne 1 -or $returned[0].PSIsContainer) { throw 'Expected one setup EXE signing response.' }
+          $msi = Join-Path $download $msiName
+          $setup = Join-Path $download $setupName
+          ./eng/Test-WindowsInstallerSignatures.ps1 -Mode Setup -Publisher 'SignPath Foundation' -UnsignedArtifact $setupInput -SignedArchive $returned[0].FullName -InstallerDirectory $download -Msi $msi -ProductVersion $env:EXPECTED_PRODUCT_VERSION
+          $msiDigest = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+          $setupDigest = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          $testInput = Join-Path $env:RUNNER_TEMP 'installer-smoke-input'
+          New-Item -Path $testInput -ItemType Directory | Out-Null
+          Copy-Item -LiteralPath $msi,$setup -Destination $testInput
+          ./tests/Test-WindowsInstallersInHostedProfile.ps1 -Archive $zip -InstallerDirectory $testInput -ReportPath (Join-Path $env:RUNNER_TEMP 'signed-installer-checks.json')
+          if ((Get-FileHash -LiteralPath (Join-Path $testInput $msiName) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $msiDigest -or
+              (Get-FileHash -LiteralPath (Join-Path $testInput $setupName) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $setupDigest) {
+            throw 'The installed files did not come from the verified installer digests.'
+          }
+          [IO.File]::WriteAllText((Join-Path $download 'SHA256SUMS-installers.txt'), "$msiDigest  $msiName" + [char]10 + "$setupDigest  $setupName" + [char]10)
           "sha256=$digest" >> $env:GITHUB_OUTPUT
+          "msi_sha256=$msiDigest" >> $env:GITHUB_OUTPUT
+          "setup_sha256=$setupDigest" >> $env:GITHUB_OUTPUT
+      - name: Upload the exact tested signed release files
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Tested signed Windows release files
+          path: ${{ runner.temp }}/verified-release
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   attest:
     needs: clean-smoke
@@ -236,29 +443,39 @@ jobs:
     steps:
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         with:
-          name: Signed Windows preview candidate
+          name: Tested signed Windows release files
           path: release
-      - name: Verify the tested archive digest
+      - name: Verify the exact tested package digests
         working-directory: release
         env:
           VERIFIED_SHA256: ${{ needs.clean-smoke.outputs.verified_sha256 }}
+          VERIFIED_MSI_SHA256: ${{ needs.clean-smoke.outputs.verified_msi_sha256 }}
+          VERIFIED_SETUP_SHA256: ${{ needs.clean-smoke.outputs.verified_setup_sha256 }}
         run: |
-          [[ "$VERIFIED_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          test "$(wc -l < SHA256SUMS.txt)" -eq 1
-          test "$(cat SHA256SUMS.txt)" = "$VERIFIED_SHA256  TensorLathe-windows-x64.zip"
-          sha256sum --check --strict SHA256SUMS.txt
+          for digest in "$VERIFIED_SHA256" "$VERIFIED_MSI_SHA256" "$VERIFIED_SETUP_SHA256"; do
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || exit 1
+          done
+          diff -- SHA256SUMS.txt <(printf '%s  %s\n' "$VERIFIED_SHA256" 'TensorLathe-windows-x64.zip')
+          diff -- SHA256SUMS-installers.txt <(printf '%s  %s\n' \
+            "$VERIFIED_MSI_SHA256" 'TensorLathe-windows-x64.msi' \
+            "$VERIFIED_SETUP_SHA256" 'TensorLathe-windows-x64-setup.exe')
+          sha256sum --check --strict SHA256SUMS.txt SHA256SUMS-installers.txt
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
             release/TensorLathe-windows-x64.zip
             release/SHA256SUMS.txt
+            release/TensorLathe-windows-x64.msi
+            release/TensorLathe-windows-x64-setup.exe
+            release/SHA256SUMS-installers.txt
           create-storage-record: false
           push-to-registry: false
       - name: Verify the release attestations
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for file in release/TensorLathe-windows-x64.zip release/SHA256SUMS.txt; do
+          for file in release/TensorLathe-windows-x64.zip release/SHA256SUMS.txt \
+              release/TensorLathe-windows-x64.msi release/TensorLathe-windows-x64-setup.exe release/SHA256SUMS-installers.txt; do
             for attempt in 1 2 3 4; do
               if gh attestation verify "$file" \
                 --repo "$GITHUB_REPOSITORY" \

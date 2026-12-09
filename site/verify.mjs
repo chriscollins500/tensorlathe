@@ -16,7 +16,14 @@ function verifyPage(html, page, manifest, home) {
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => id);
   assert.equal(new Set(ids).size, ids.length, `${page} contains unique IDs`);
   const homeIds = new Set([...home.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => id));
-  let verifiedDownloads = 0;
+  const downloads = new Map();
+  if (page === 'index.html' && manifest.release) {
+    const { downloadUrl, installers } = manifest.release;
+    downloads.set(downloadUrl, installers ? 1 : 2);
+    for (const [name, item] of Object.entries(installers ?? {})) {
+      downloads.set(item.downloadUrl, name.endsWith('-setup.exe') ? 2 : 1);
+    }
+  }
   for (const [, href] of html.matchAll(/\b(?:src|href)="([^"]+)"/g)) {
     const target = new URL(href, document);
     assert.equal(target.protocol, 'https:', `${href} has a permitted URL scheme`);
@@ -29,11 +36,12 @@ function verifyPage(html, page, manifest, home) {
       }
     }
     if (target.origin === 'https://github.com' && target.pathname.includes('/releases/download/')) {
-      assert.equal(target.href, manifest.release?.downloadUrl, `${page} direct download matches verified release metadata`);
-      verifiedDownloads++;
+      const remaining = downloads.get(target.href);
+      assert.ok(remaining > 0, `${page} direct download matches verified release metadata`);
+      downloads.set(target.href, remaining - 1);
     }
   }
-  if (page === 'index.html') assert.equal(verifiedDownloads, manifest.release ? 2 : 0, 'Direct downloads match release status');
+  assert.ok([...downloads.values()].every(count => count === 0), 'Direct downloads match release status');
 }
 
 export async function verifySite({ dir, url }) {

@@ -8,6 +8,10 @@ const source = fileURLToPath(new URL('.', import.meta.url));
 const slug = /^[A-Za-z\d-]+\/[A-Za-z\d._-]+$/;
 const releaseTag = /^v\d+\.\d+\.\d+(?:-[A-Za-z\d]+(?:[.-][A-Za-z\d]+)*)?$/;
 const sha256 = /^[a-f\d]{64}$/;
+const windowsInstallers = {
+  'TensorLathe-windows-x64-setup.exe': 'Setup EXE',
+  'TensorLathe-windows-x64.msi': 'Windows Installer (MSI)',
+};
 
 export function digest(data) {
   return createHash('sha256').update(data).digest('hex');
@@ -36,6 +40,13 @@ export async function verifyRelease(metadata, identity, windowsAsset, fetchApi =
   if (!metadata || !releaseTag.test(metadata.tag) || metadata.asset !== windowsAsset || !sha256.test(metadata.sha256)) {
     throw new Error('Release metadata must name a version tag, the configured Windows asset, and its lowercase SHA-256 digest.');
   }
+  if (Object.hasOwn(metadata, 'installers') && (!metadata.installers ||
+      typeof metadata.installers !== 'object' ||
+      Object.keys(metadata.installers).length !== Object.keys(windowsInstallers).length ||
+      !Object.keys(windowsInstallers).every(name =>
+        typeof metadata.installers[name] === 'string' && sha256.test(metadata.installers[name])))) {
+    throw new Error('Installer metadata must list both configured installers with lowercase SHA-256 digests.');
+  }
   const { tag, asset, sha256: expected } = metadata;
   const url = `https://api.github.com/repos/${identity.repository}/releases/tags/${tag}`;
   const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'tensorlathe-pages-build' };
@@ -47,12 +58,24 @@ export async function verifyRelease(metadata, identity, windowsAsset, fetchApi =
   if (release.draft || !release.published_at || release.tag_name !== tag || !Array.isArray(release.assets)) {
     throw new Error('The requested release must already be publicly available.');
   }
-  const downloadUrl = `${identity.repoUrl}/releases/download/${tag}/${asset}`;
-  const published = release.assets.find(item => item.name === asset);
-  if (published?.state !== 'uploaded' || published.digest !== `sha256:${expected}` || published.browser_download_url !== downloadUrl) {
-    throw new Error('The published Windows asset or its SHA-256 digest does not match.');
+  function verifyAsset(name, checksum) {
+    const downloadUrl = `${identity.repoUrl}/releases/download/${tag}/${name}`;
+    const published = release.assets.filter(item => item.name === name);
+    if (published.length !== 1 || published[0].state !== 'uploaded' ||
+        published[0].digest !== `sha256:${checksum}` || published[0].browser_download_url !== downloadUrl) {
+      throw new Error(`The published Windows asset ${name} or its SHA-256 digest does not match.`);
+    }
+    return { downloadUrl, checksum };
   }
-  return { tag, downloadUrl, checksum: expected };
+  return {
+    tag,
+    ...verifyAsset(asset, expected),
+    ...(metadata.installers && {
+      installers: Object.fromEntries(Object.keys(windowsInstallers).map(name => [
+        name, verifyAsset(name, metadata.installers[name]),
+      ])),
+    }),
+  };
 }
 
 function render(template, fields) {
@@ -69,12 +92,26 @@ export async function buildSite({ out, repository, releaseFile }) {
   const fields = Object.fromEntries(Object.entries({ ...identity, name: project.name }).map(([key, value]) => [key, escapeHtml(value)]));
   const verifyCommand = `gh attestation verify ${project.windowsAsset} -R ${identity.repository}` +
     ` --signer-workflow ${identity.repository}/.github/workflows/windows-preview.yml` + (release ? ` --source-ref refs/tags/${release.tag}` : '');
+  const firstInstaller = release?.installers?.['TensorLathe-windows-x64-setup.exe'];
   fields.verifyCommand = escapeHtml(verifyCommand);
   fields.heroAction = release
-    ? `<a class="button primary" href="${escapeHtml(release.downloadUrl)}">Download Windows x64</a>`
+    ? `<a class="button primary" href="${escapeHtml(firstInstaller?.downloadUrl ?? release.downloadUrl)}">Download Windows x64</a>`
     : '<a class="button primary" href="#get-started">View Windows setup</a>';
+  fields.installerOptions = release?.installers
+    ? `<p><strong>${escapeHtml(release.tag)}</strong></p>
+            <p>Both installers set up TensorLathe for your Windows account. They use the same installation and uninstall entry.</p>
+            <ul>${Object.entries(release.installers).map(([name, item]) =>
+              `<li><a href="${escapeHtml(item.downloadUrl)}">${escapeHtml(windowsInstallers[name])}</a></li>`).join('')}</ul>
+            <p><a href="${fields.repoUrl}/releases/tag/${escapeHtml(release.tag)}">Installer checksums and release notes</a></p>`
+    : '';
+  fields.signingStatus = firstInstaller
+    ? 'The current Windows installers and TensorLathe binaries are signed. Free code signing is provided by SignPath.io, with a certificate from SignPath Foundation.'
+    : 'The current Windows preview is Authenticode unsigned. TensorLathe is preparing to use SignPath.io for free code signing with a certificate from SignPath Foundation, subject to approval.';
+  fields.startWindows = firstInstaller
+    ? 'Run either installer and open TensorLathe from Start. If you choose the portable ZIP, extract it and open <code>ModelFormatConverter.exe</code>.'
+    : 'Extract the Windows ZIP. Keep the extracted folders together and open <code>ModelFormatConverter.exe</code>.';
   fields.releaseCard = release
-    ? `<p><a href="${escapeHtml(release.downloadUrl)}">Download ${escapeHtml(release.tag)} for Windows x64</a></p>\n            <p>SHA-256 <code>${escapeHtml(release.checksum)}</code></p>`
+    ? `<p><a href="${escapeHtml(release.downloadUrl)}">${firstInstaller ? 'Portable ZIP' : `Download ${escapeHtml(release.tag)} for Windows x64`}</a></p>\n            <p>SHA-256 <code>${escapeHtml(release.checksum)}</code></p>`
     : `<p>The public ZIP is pending release. For published assets and notes, visit <a href="${fields.repoUrl}/releases">GitHub Releases</a>.</p>`;
 
   const files = {
