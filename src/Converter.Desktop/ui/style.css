@@ -93,6 +93,13 @@ input:not([type="range"],[type="checkbox"]), select {
 }
 input::placeholder { color: #96a6a2; }
 input[type="checkbox"] { margin: 2px 0 0; accent-color: var(--accent); }
+.destination-app-settings {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; align-items: center;
+  padding: 12px 17px 0; font-size: 12px;
+}
+.destination-app-settings select { justify-self: start; width: min(100%, 185px); }
+#destination-app-summary { grid-column: 1 / -1; }
+#destination-app-summary:empty { display: none; }
 .scale-label { display: flex; justify-content: space-between; padding: 13px 17px 6px; }
 .options { display: grid; padding: 0 10px 10px; }
 .target {
@@ -104,6 +111,11 @@ input[type="checkbox"] { margin: 2px 0 0; accent-color: var(--accent); }
 .target[aria-pressed="true"] { background: #20342d; border-color: #43695a; }
 .target code { color: var(--subtle); font-size: 12px; }
 .target small { display: block; }
+.target .compatibility-reason { grid-column: 1 / -1; margin-top: -5px; overflow-wrap: anywhere; }
+[data-compatibility="supported"] { color: var(--accent); }
+[data-compatibility="conditional"] { color: var(--amber); }
+[data-compatibility="unknown"] { color: var(--subtle); }
+[data-compatibility="unsupported"] { color: var(--danger); }
 .target meter, .fidelity-meter { width: 100%; height: 10px; min-width: 35px; background: none; appearance: none; }
 meter::-webkit-meter-bar { background: #2b3a3c; border: 0; border-radius: 2px; height: 8px; }
 meter::-webkit-meter-optimum-value { background: var(--cyan); border-radius: 2px; }

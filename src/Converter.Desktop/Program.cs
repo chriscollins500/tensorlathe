@@ -245,6 +245,7 @@ internal sealed class ConverterWindow : Window
     {
         input.Path, input.Container, input.Kind, input.Architecture, input.AlreadyQuantized,
         input.SourceBytes, input.Shards, input.TensorCount, input.Targets, input.Warnings,
+        appCompatibility = input.Kind == ArtifactKind.LanguageModel ? null : ImageAppCompatibility.Describe(input),
         tensors = input.Tensors.Take(20_000)
     };
 

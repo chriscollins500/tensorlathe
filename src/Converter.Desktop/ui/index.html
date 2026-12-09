@@ -65,6 +65,19 @@
               <p id="fit-recipes" class="secondary" aria-live="polite"></p>
             </div>
             <div id="format-controls">
+              <div id="destination-app-settings" class="destination-app-settings">
+                <label for="destination-app">Destination app</label>
+                <select id="destination-app" aria-describedby="destination-app-summary">
+                  <option value="">All formats</option>
+                  <option value="comfyUi">ComfyUI</option>
+                  <option value="a1111">A1111</option>
+                  <option value="forge">Forge</option>
+                  <option value="reForge">reForge</option>
+                  <option value="invokeAi">InvokeAI</option>
+                  <option value="diffusers">Diffusers</option>
+                </select>
+                <p id="destination-app-summary" class="secondary" role="status"></p>
+              </div>
               <div class="scale-label"><span>Format</span><span>Estimated file size</span></div>
               <div id="options" class="options"></div>
               <details id="unavailable"><summary>Unavailable formats <span id="unavailable-count"></span></summary><ul id="unavailable-list"></ul></details>
@@ -105,6 +118,7 @@
                 <div class="row path-row"><span id="parent-path" class="secondary">Choose a destination</span><button id="choose-destination" class="text-button">Browse</button></div>
               </div>
               <div id="plan-summary" class="secondary summary" aria-live="polite"></div>
+              <p id="plan-compatibility" class="summary" role="status" hidden></p>
               <details id="candidate-scores" hidden><summary>Compare candidate weight error</summary><div id="candidate-list"></div></details>
               <div class="actions"><button class="button primary" id="run" disabled>Convert</button><button id="pause" class="button quiet" hidden>Pause</button><button id="save-recipe" class="button quiet">Save recipe</button></div>
             </div>
