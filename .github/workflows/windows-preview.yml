@@ -1,4 +1,4 @@
-name: Build and attest Windows preview
+name: Build, sign, and attest Windows preview
 
 on:
   workflow_dispatch:
@@ -18,15 +18,21 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      signing_artifact_id: ${{ steps.upload-signing-input.outputs.artifact-id }}
+      product_version: ${{ steps.stage.outputs.product_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
         with:
           global-json-file: global.json
       - name: Build and test the Windows preview ZIP
         shell: pwsh
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           $version = ([xml](Get-Content -LiteralPath Directory.Build.props -Raw)).Project.PropertyGroup.Version
           if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$') {
@@ -35,32 +41,163 @@ jobs:
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             if ($env:GITHUB_REF_NAME -cne "v$version") { throw 'The release tag does not match Directory.Build.props.' }
             if ($env:GITHUB_REF_PROTECTED -ne 'true') { throw 'Protect the preview release tag with a GitHub ruleset.' }
+            git merge-base --is-ancestor $env:GITHUB_SHA "refs/remotes/origin/$env:DEFAULT_BRANCH"
+            if ($LASTEXITCODE -ne 0) { throw 'The release tag must point to a commit on the default branch.' }
           }
           ./eng/Build.ps1 -PublicPreview -Tests
           $archives = @(Get-ChildItem -LiteralPath artifacts -File -Filter 'TensorLathe-windows-x64-preview-*.zip')
           if ($archives.Count -ne 1) { throw 'Expected one new Windows preview ZIP.' }
-          $output = Join-Path $env:RUNNER_TEMP 'windows-preview'
+          $output = Join-Path $env:RUNNER_TEMP 'unsigned-preview'
           New-Item -Path $output -ItemType Directory | Out-Null
           $asset = Join-Path $output 'TensorLathe-windows-x64.zip'
           Copy-Item -LiteralPath $archives[0].FullName -Destination $asset
           ./eng/Test-PublicPreview.ps1 -Archive $asset -ReportPath (Join-Path $env:RUNNER_TEMP 'windows-preview-checks.json')
           $sha = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText((Join-Path $output 'SHA256SUMS.txt'), "$sha  TensorLathe-windows-x64.zip" + [char]10)
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - name: Stage only first-party Windows binaries for signing
+        id: stage
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'unsigned-preview/TensorLathe-windows-x64.zip'
+          $folder = Join-Path $env:RUNNER_TEMP 'first-party-signing-input'
+          $productVersion = ./eng/Sign-WindowsPreview.ps1 -Mode Stage -Archive $archive -OutputDirectory $folder
+          if ($productVersion -isnot [string] -or $productVersion -cnotmatch '^[0-9A-Za-z.+-]+$') {
+            throw 'The staged binaries did not report one valid product version.'
+          }
+          "product_version=$productVersion" >> $env:GITHUB_OUTPUT
+      - name: Upload the first-party input for SignPath
+        if: github.ref_type == 'tag'
+        id: upload-signing-input
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: Windows preview candidate
-          path: ${{ runner.temp }}/windows-preview
+          name: Unsigned first-party signing input
+          path: ${{ runner.temp }}/first-party-signing-input
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload the unsigned package for release assembly
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Unsigned Windows preview input
+          path: ${{ runner.temp }}/unsigned-preview
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Upload the unsigned rehearsal
+        if: github.ref_type == 'branch'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Unsigned Windows preview rehearsal
+          path: ${{ runner.temp }}/unsigned-preview
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  sign:
+    name: Sign first-party binaries through SignPath
+    if: github.repository == 'chriscollins500/tensorlathe' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: windows-signing
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check signing configuration
+        env:
+          HAS_SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          SIGNPATH_ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+        run: |
+          if [[ "$HAS_SIGNPATH_TOKEN" != true || -z "$SIGNPATH_ORGANIZATION_ID" ||
+                -z "$SIGNPATH_PROJECT_SLUG" || -z "$SIGNPATH_SIGNING_POLICY_SLUG" ||
+                -z "$SIGNPATH_ARTIFACT_CONFIGURATION_SLUG" ]]; then
+            echo "::error::Configure the SignPath secret and variables on the windows-signing environment after approval."
+            exit 1
+          fi
+      - name: Request and await Authenticode signing
+        uses: SignPath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.signing_artifact_id }}
+          parameters: |
+            version: ${{ toJSON(needs.build.outputs.product_version) }}
+          wait-for-completion: 'true'
+          wait-for-completion-timeout-in-seconds: '3600'
+          output-artifact-directory: ${{ runner.temp }}/signed-first-party
+          skip-decompress: 'true'
+      - name: Upload the signed first-party ZIP
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Signed first-party Windows binaries
+          path: ${{ runner.temp }}/signed-first-party
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  assemble:
+    name: Verify signatures and assemble the release ZIP
+    needs: sign
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: Unsigned Windows preview input
+          path: ${{ runner.temp }}/unsigned-preview
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: Signed first-party Windows binaries
+          path: ${{ runner.temp }}/signed-first-party
+      - name: Verify and combine the exact first-party binaries
+        shell: pwsh
+        run: |
+          $inputDir = Join-Path $env:RUNNER_TEMP 'unsigned-preview'
+          $assetName = 'TensorLathe-windows-x64.zip'
+          $original = Join-Path $inputDir $assetName
+          $sums = @(Get-Content -LiteralPath (Join-Path $inputDir 'SHA256SUMS.txt'))
+          $digest = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sums.Count -ne 1 -or $sums[0] -cne "$digest  $assetName") {
+            throw 'The unsigned build input does not match its digest.'
+          }
+          $signed = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'signed-first-party') -Force)
+          if ($signed.Count -ne 1 -or $signed[0].PSIsContainer) { throw 'Expected one archive returned by SignPath.' }
+          $output = Join-Path $env:RUNNER_TEMP 'signed-preview'
+          New-Item -Path $output -ItemType Directory | Out-Null
+          $releaseZip = Join-Path $output $assetName
+          ./eng/Sign-WindowsPreview.ps1 -Mode Assemble -Archive $original -SignedArchive $signed[0].FullName -OutputArchive $releaseZip -Publisher 'SignPath Foundation'
+          $releaseDigest = (Get-FileHash -LiteralPath $releaseZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $output 'SHA256SUMS.txt'), "$releaseDigest  $assetName" + [char]10)
+      - name: Upload the signed release candidate
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Signed Windows preview candidate
+          path: ${{ runner.temp }}/signed-preview
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
   clean-smoke:
     name: Verify the ZIP on a fresh Windows runner
-    needs: build
+    needs: assemble
     runs-on: windows-2025
     timeout-minutes: 15
     permissions:
       contents: read
+    outputs:
+      verified_sha256: ${{ steps.verify.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,9 +207,10 @@ jobs:
           global-json-file: global.json
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         with:
-          name: Windows preview candidate
+          name: Signed Windows preview candidate
           path: ${{ runner.temp }}/downloaded-preview
       - name: Reverify the archive and run the packaged executables
+        id: verify
         shell: pwsh
         run: |
           $download = Join-Path $env:RUNNER_TEMP 'downloaded-preview'
@@ -82,10 +220,13 @@ jobs:
           if ($sums.Count -ne 1 -or $sums[0] -cne "$digest  TensorLathe-windows-x64.zip") {
             throw 'The downloaded archive does not match the candidate digest.'
           }
+          ./eng/Sign-WindowsPreview.ps1 -Mode Verify -Archive $zip -Publisher 'SignPath Foundation'
           ./eng/Test-PublicPreview.ps1 -Archive $zip -ReportPath (Join-Path $env:RUNNER_TEMP 'downloaded-preview-checks.json')
+          "sha256=$digest" >> $env:GITHUB_OUTPUT
 
   attest:
     needs: clean-smoke
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
@@ -95,13 +236,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         with:
-          name: Windows preview candidate
+          name: Signed Windows preview candidate
           path: release
       - name: Verify the tested archive digest
         working-directory: release
+        env:
+          VERIFIED_SHA256: ${{ needs.clean-smoke.outputs.verified_sha256 }}
         run: |
-          grep -Ex '[0-9a-f]{64}  TensorLathe-windows-x64\.zip' SHA256SUMS.txt
+          [[ "$VERIFIED_SHA256" =~ ^[0-9a-f]{64}$ ]]
           test "$(wc -l < SHA256SUMS.txt)" -eq 1
+          test "$(cat SHA256SUMS.txt)" = "$VERIFIED_SHA256  TensorLathe-windows-x64.zip"
           sha256sum --check --strict SHA256SUMS.txt
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

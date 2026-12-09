@@ -1,0 +1,21 @@
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="TensorLathe" product-version="${version}">
+      <include path="ModelFormatConverter.exe" />
+      <include path="ModelFormatConverter.dll" />
+      <include path="Converter.Core.dll" />
+      <include path="cli/ModelFormatConverter.Cli.exe" />
+      <include path="cli/ModelFormatConverter.Cli.dll" />
+      <include path="cli/Converter.Core.dll" />
+      <include path="server/ModelFormatConverter.Server.exe" />
+      <include path="server/ModelFormatConverter.Server.dll" />
+      <include path="server/Converter.Core.dll" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
