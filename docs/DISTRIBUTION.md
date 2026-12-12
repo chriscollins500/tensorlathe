@@ -1,6 +1,6 @@
 # Windows preview distribution review
 
-Reviewed December 8, 2026. TensorLathe's own code is distributed under [MIT](../LICENSE). Third-party software and model files keep their original terms. The preview build stages the full notices in the Windows ZIP.
+Reviewed December 8, 2026. The WebView2 and ASP.NET OpenAPI package changes were reviewed December 11, 2026. TensorLathe's own code is distributed under [MIT](../LICENSE). Third-party software and model files keep their original terms. The preview build stages the full notices in the Windows ZIP.
 
 ## Public preview inventory
 
@@ -8,7 +8,8 @@ Reviewed December 8, 2026. TensorLathe's own code is distributed under [MIT](../
 | --- | --- |
 | Model layout discovery helper | `compat/comfy_architectures.py` is a first-party TensorLathe script distributed under MIT. Preview verification checks its bytes against the reviewed source. The helper uses a separately configured local ComfyUI installation. The ZIP and installers carry no ComfyUI, Python, PyTorch, or model weights. |
 | llama.cpp `b12864` and LLVM OpenMP | The archive pins the official Windows x64 CPU release to SHA-256 `758fc7c4e1d1e80e5657367c4327673045972b1d92687c6293889577c01261f0`. Each application directory that ships `ggml-base.dll` and `libomp.dll` also ships the pinned source MIT license and the Apache-2.0 with LLVM exception text from the binary archive. [Pinned upstream release](https://github.com/ggml-org/llama.cpp/releases/tag/b12864) · [Pinned source license](https://github.com/ggml-org/llama.cpp/blob/2924a0e26b10f75e3f970443d5fca204cea4cae1/LICENSE) |
-| WebView2 SDK `1.0.3485.44` | The NuGet contains BSD-3-Clause terms permitting binary redistribution with notice preservation. The preview includes its SDK assemblies and loader with the upstream `LICENSE.txt` and `NOTICE.txt`. Microsoft supplies the separately installed Evergreen browser runtime. [Pinned NuGet](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3485.44) · [Distribution documentation](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) |
+| WebView2 SDK `1.0.4370.26` | The NuGet contains BSD-3-Clause terms permitting binary redistribution with notice preservation. The preview includes its SDK assemblies and loader with the upstream `LICENSE.txt` and `NOTICE.txt`. Microsoft supplies the separately installed Evergreen browser runtime. [Pinned NuGet](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26) · [Distribution documentation](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) |
+| Microsoft.AspNetCore.OpenApi `10.0.16` | The NuGet declares MIT and includes `THIRD-PARTY-NOTICES.TXT`. The preview includes both the package notice and the MIT text from the source revision identified in the package. [Pinned NuGet](https://www.nuget.org/packages/Microsoft.AspNetCore.OpenApi/10.0.16) |
 | .NET and ASP.NET libraries resolved by the preview | The preview extracts notices from the exact NuGets identified in its three published `.deps.json` manifests. For NuGets that provide a license expression without its text, it uses the exact upstream source revision recorded in the inspected package. [Release notice index](../THIRD-PARTY-NOTICES.md) |
 | .NET host framework and browser | Install the official .NET 10 Desktop Runtime for Windows x64, the .NET 10 ASP.NET Core Runtime for the headless server, and WebView2 Evergreen for the desktop. Framework-dependent packaging lets Microsoft distribute runtime files subject to the Microsoft .NET Library and Windows SDK terms, including CoreCLR and selected WPF native libraries. [Microsoft .NET file-by-file license notes](https://github.com/dotnet/core/blob/main/license-information-windows.md) · [Microsoft .NET Library terms](https://dotnet.microsoft.com/en-us/dotnet_library_license.htm) |
 | Silk.NET `2.23.0` | These Vulkan bindings are MIT. They use the system Vulkan driver and loader. The selected NuGets have license expression metadata. The preview copies the license from the commit identified in both package manifests. [Pinned Silk.NET license](https://github.com/dotnet/Silk.NET/blob/94605142f7b7bd6e69c9201e8e721d245c69eb7e/LICENSE.md) |
@@ -22,11 +23,18 @@ The verbatim files under `eng/third-party/` come from the following pinned sourc
 
 | File set | Pinned source |
 | --- | --- |
-| `aspnetcore` | [dotnet/dotnet `8e0f8ed2`, ASP.NET Core source](https://github.com/dotnet/dotnet/blob/8e0f8ed2312954727f8919d7d1c2f78b483b4ee7/src/aspnetcore/LICENSE.txt) |
+| `aspnetcore` | [dotnet/dotnet `70751fcf`, ASP.NET Core source](https://github.com/dotnet/dotnet/blob/70751fcf866e05a69b085a8d9e233b5da81aef80/src/aspnetcore/LICENSE.txt) |
 | `dotnet-extensions` | [dotnet/extensions `25f07afa`](https://github.com/dotnet/extensions/blob/25f07afa51034e37b334210642d7dc5f191c142d/LICENSE) |
 | `microsoft-openapi` | [microsoft/OpenAPI.NET `0b8c9d69`](https://github.com/Microsoft/OpenAPI.NET/blob/0b8c9d697dcf0fca2d107cb79517c56d3f9ae940/LICENSE) |
 | `mcp-csharp-sdk` | [modelcontextprotocol/csharp-sdk `668a3f81`](https://github.com/modelcontextprotocol/csharp-sdk/tree/668a3f817e379f3b74353328ea75b9ac476c56eb) |
 | `silk-net` | [dotnet/Silk.NET `94605142`](https://github.com/dotnet/Silk.NET/blob/94605142f7b7bd6e69c9201e8e721d245c69eb7e/LICENSE.md) |
+
+The December 11 package review verified the Microsoft author and NuGet.org repository signatures on both archives. The bundled license and notice texts and the ASP.NET Core source license match the previously reviewed bytes.
+
+| Reviewed NuGet archive | SHA-256 |
+| --- | --- |
+| Microsoft.Web.WebView2 `1.0.4370.26` | `1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4` |
+| Microsoft.AspNetCore.OpenApi `10.0.16` | `e5be315869c0094365d8d453ddf8c2e275d23c91ea6e2817ea0898111ae9a2bf` |
 
 ## Earlier local ZIPs
 

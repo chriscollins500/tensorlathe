@@ -7,7 +7,7 @@
     <AssemblyName>ModelFormatConverter</AssemblyName>
     <UseWPF>true</UseWPF>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <WebView2Version>1.0.3485.44</WebView2Version>
+    <WebView2Version>1.0.4370.26</WebView2Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Converter.Core/Converter.Core.csproj" />
