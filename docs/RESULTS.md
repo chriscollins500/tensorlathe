@@ -18,3 +18,15 @@ The ONNX vision weights matched the FP16 baseline byte for byte. The benchmark u
 ## Experimental cached ONNX decoder
 
 One Qwen3-VL ONNX graph handled both prompt prefill and incremental decoding. A deterministic tiny FP32 model matched the top token from uncached PyTorch in 20 text, image and video checks, with maximum absolute logit error of `8.94e-8`. One nearly tied FP16 video prediction changed its top token relative to PyTorch. Cached ONNX and empty-cache ONNX agreed at that point. The public ONNX exporter uses its existing graph. The pilot still needs trained-weight fidelity, speed and VRAM evaluation. [Reproduction test](../tests/Check-TinyQwenOnnxCache.py)
+
+## Qwen-Image-2512 at 50 steps
+
+On the RTX 3090, ComfyUI 0.47.3 rendered three paired prompts at 1024 × 1024 with the stock 50-step Euler/simple sampler, guidance 4, AuraFlow shift 3.1, and the template's negative conditioning. Times are medians for denoising plus decoding. Peaks are sampled across the device. Both INT8 runs used the same tuned ConvRot checkpoint.
+
+| Weights and candidate budget | Median render | Peak GPU memory | Fidelity |
+| --- | ---: | ---: | --- |
+| Original BF16 | 384.5 s | 21.79 GiB | Reference |
+| INT8 ConvRot, 22 GiB | 77.8 s | 21.92 GiB | Midpoint limit exceeded |
+| INT8 ConvRot, 16 GiB | 154.9 s | 15.47 GiB | Midpoint limit exceeded |
+
+Worst midpoint error was 27.12% against a 20% limit for both caps. Final-latent and decoded-image errors were 24.30% and 16.83%, within their 30% limits. The lower cap preserved the scores with more offload and a longer render. Neither tested candidate qualified as an automatic fidelity recommendation for this workload.
