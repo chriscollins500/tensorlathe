@@ -52,6 +52,8 @@ internal static class GpuFit
 
     internal static void ValidateOptions(GpuFitOptions workload, string architecture)
     {
+        if (workload.MaximumVramBytes <= 0)
+            throw new ConversionException("Use a positive GPU memory budget.");
         ValidateDimensions(workload.Width, workload.Height);
         if (workload.Sampling is { } sampling)
         {
@@ -116,6 +118,9 @@ internal static class GpuFit
 
         try
         {
+            if (root.GetProperty("artifact_sha256").GetString() != report.ArtifactSha256 ||
+                root.GetProperty("qualified").GetBoolean() != report.RuntimeVerified)
+                return missing;
             var fit = root.GetProperty("gpu_fit");
             if (fit.GetProperty("protocol").GetString() != Protocol) return missing;
             var measured = fit.GetProperty("export");
@@ -159,16 +164,55 @@ internal static class GpuFit
         }
     }
 
+    internal static GpuFitTrial? EquivalentTrial(string recipe, ConversionReport report, IReadOnlyList<GpuFitTrial> completed)
+    {
+        var measured = completed.FirstOrDefault(trial => SameMeasuredArtifact(trial, report.Target, report.ArtifactSha256));
+        return measured is null ? null :
+            Trial(recipe, report.Target, report, $"Exact artifact already measured by {measured.Recipe}.") with
+                { EquivalentMeasuredRecipe = measured.Recipe };
+    }
+
+    internal static bool ValidEquivalentTrials(IReadOnlyList<GpuFitTrial> trials)
+    {
+        for (int index = 0; index < trials.Count; index++)
+        {
+            var trial = trials[index];
+            if (trial.EquivalentMeasuredRecipe is not string measured) continue;
+            if (trial.RuntimeKey is not null || trial.Adapter is not null || trial.FidelityPassed is not null ||
+                trial.PeakDeviceBytes is not null || trial.FirstImageSeconds is not null || trial.WarmImageSeconds is not null ||
+                trial.OffloadedDenoiserBytes is not null || trial.CalibrationScore is not null || trial.HoldoutScore is not null ||
+                trial.ReusedReference is not null || trial.ConditioningSha256 is not null || trial.ReusedConditioning is not null ||
+                !trials.Take(index).Any(previous => previous.Recipe == measured &&
+                    SameMeasuredArtifact(previous, trial.Target, trial.ArtifactSha256)))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool SameMeasuredArtifact(GpuFitTrial trial, TargetFormat format, string? digest) =>
+        trial.EquivalentMeasuredRecipe is null && trial.RuntimeKey is not null && !string.IsNullOrWhiteSpace(trial.Adapter) &&
+        trial.FidelityPassed.HasValue && trial.PeakDeviceBytes is > 0 &&
+        trial.FirstImageSeconds is > 0 and < double.PositiveInfinity && trial.OffloadedDenoiserBytes is >= 0 &&
+        trial.WarmImageSeconds is > 0 and < double.PositiveInfinity &&
+        digest is { Length: 64 } && trial.ArtifactSha256 == digest && trial.Target == format;
+
     internal static GpuFitSelection Choose(GpuFitOptions workload, IReadOnlyList<GpuFitTrial> trials)
     {
         var runtimeKeys = trials.Select(t => t.RuntimeKey).OfType<string>().Distinct(StringComparer.Ordinal).Take(2).ToArray();
         if (runtimeKeys.Length > 1)
             throw new ConversionException("The GPU, runtime or workload changed during the recipe comparisons.");
-        var winner = trials.Where(t => t.FidelityPassed == true && t.RuntimeKey is not null &&
+        var qualifying = trials.Where(t => t.EquivalentMeasuredRecipe is null &&
+                t.FidelityPassed == true && t.RuntimeKey is not null &&
                 t.PeakDeviceBytes is > 0 && t.PeakDeviceBytes <= workload.MaximumVramBytes &&
                 t.WarmImageSeconds is > 0 and < double.PositiveInfinity)
             .OrderBy(t => t.WarmImageSeconds).ThenBy(t => t.PeakDeviceBytes).ThenBy(t => t.FirstImageSeconds)
-            .ThenBy(t => t.Recipe, StringComparer.Ordinal).FirstOrDefault();
-        return new(workload, winner?.Recipe, trials);
+            .ThenBy(t => t.Recipe, StringComparer.Ordinal).ToArray();
+        return new(workload, qualifying.FirstOrDefault()?.Recipe, trials)
+        {
+            LowestVramRecipe = qualifying.OrderBy(t => t.PeakDeviceBytes).FirstOrDefault()?.Recipe,
+            HighestFidelityRecipe = qualifying
+                .Where(t => t.HoldoutScore is >= 0 and < double.PositiveInfinity)
+                .OrderBy(t => t.HoldoutScore).FirstOrDefault()?.Recipe,
+        };
     }
 }

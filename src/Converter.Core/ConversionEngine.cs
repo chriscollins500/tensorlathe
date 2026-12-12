@@ -161,6 +161,7 @@ public static class ConversionEngine
             return SvdQuantExporter.Run(input, request, resume, progress, token, started, calibration);
         ComfyCoverage.DiscoverPacking(input, token);
         var plan = Select(input, request, token, out _);
+        long planningDone = Stopwatch.GetTimestamp();
         string destination = request.Destination;
         string stage = StageDirectory(destination);
         string gate = stage + ".lock";
@@ -180,6 +181,7 @@ public static class ConversionEngine
             throw new ConversionException("The destination has insufficient free space for the planned artifact.");
 
         SourceFileProof[] sources;
+        double? sourceHashSeconds = null;
         // The optimizer holds a read-only file handle without write or delete sharing.
         if (pinnedSource is { } proof && input.Paths.Length == 1 && input.Sidecars.Count == 0 &&
             input.Paths[0] == proof.File && input.Bytes == proof.Bytes)
@@ -187,7 +189,9 @@ public static class ConversionEngine
         else
         {
             progress?.Report(new ConversionProgress("Hashing source", null, 0, input.Bytes, "Recording the exact input files"));
+            long hashingStarted = Stopwatch.GetTimestamp();
             sources = HashSources(input, progress, token);
+            sourceHashSeconds = Stopwatch.GetElapsedTime(hashingStarted).TotalSeconds;
         }
         string recipeSettings = JsonSerializer.Serialize(new
         {
@@ -213,17 +217,20 @@ public static class ConversionEngine
             Directory.Move(stage, destination);
             return ready;
         }
+        long encodingStarted = Stopwatch.GetTimestamp();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var cast = new CastBackend(request.Device, request.Resources);
         var evidence = new List<TensorEvidence>();
         int next = 0;
         long hashedBytes = 0;
+        bool resumedFromCheckpoint = false;
         string artifactHash;
         using (var output = new FileStream(artifact, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read,
             1, FileOptions.RandomAccess))
         {
             if (File.Exists(journal))
             {
+                resumedFromCheckpoint = true;
                 var state = ReadJson<StageState>(journal);
                 if (state.Schema != StateSchema || state.Recipe != recipe || !state.Sources.SequenceEqual(sources))
                     throw new ConversionException("The saved job belongs to another source or recipe.");
@@ -271,17 +278,23 @@ public static class ConversionEngine
             }
         }
 
+        long verificationStarted = Stopwatch.GetTimestamp();
         progress?.Report(new ConversionProgress("Verifying format", null, plan.Total, plan.Total, "Reopening the staged artifact", 1));
         VerifyLayout(artifact, plan);
         token.ThrowIfCancellationRequested();
         var companions = CopySidecars(input, stage, sources, plan.Target, token);
         var pending = Pending(input, plan);
         using var current = Process.GetCurrentProcess();
+        long measuredThrough = Stopwatch.GetTimestamp();
+        var timings = new NativeConversionTimings(Stopwatch.GetElapsedTime(started, planningDone).TotalSeconds,
+            sourceHashSeconds, Stopwatch.GetElapsedTime(encodingStarted, verificationStarted).TotalSeconds,
+            Stopwatch.GetElapsedTime(verificationStarted, measuredThrough).TotalSeconds, resumedFromCheckpoint);
         var result = new ConversionReport(ReportSchema, Version, DateTimeOffset.UtcNow, input.Path, input.Kind,
             input.Architecture, input.AlreadyQuantized, plan.Target, Runtime(input, plan.Target), plan.FileName,
             artifactHash, input.Bytes, plan.Total, sources, recipe, request.Depth, request.Preserve ?? [], cast.Device,
-            cast.Trials, Stopwatch.GetElapsedTime(started).TotalSeconds, current.PeakWorkingSet64, true, false, pending, evidence,
-            FullPrecisionMatmul: request.FullPrecisionMatmul, OutputCompanions: companions);
+            cast.Trials, Stopwatch.GetElapsedTime(started, measuredThrough).TotalSeconds, current.PeakWorkingSet64,
+            true, false, pending, evidence, FullPrecisionMatmul: request.FullPrecisionMatmul, OutputCompanions: companions)
+            { NativeTimings = timings };
         WriteJson(reportPath, result);
         File.Delete(journal);
         Directory.Move(stage, destination);

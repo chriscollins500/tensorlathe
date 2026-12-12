@@ -20,6 +20,7 @@ internal sealed record EvaluationProfile(string ComfyRoot, string ComfyPython, s
         {
             using var document = BinaryInput.ReadSmallJson(file!);
             var profile = document.Deserialize<EvaluationProfile>(ConverterJson.Options);
+            profile = profile?.ResolvePython();
             return profile is not null && Path.IsPathFullyQualified(profile.ComfyRoot ?? "") &&
                 File.Exists(Path.Combine(profile.ComfyRoot!, "comfy", "sd.py")) && LocalFile(profile.ComfyPython) &&
                 PackageDirectory(profile.ComfySitePackages) && PackageDirectory(profile.ComfyDependencyOverlay)
@@ -28,6 +29,34 @@ internal sealed record EvaluationProfile(string ComfyRoot, string ComfyPython, s
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or
             ArgumentException or ConversionException)
         { return null; }
+    }
+
+    // The Windows venv launcher starts a second process. Use its base interpreter
+    // directly so the worker keeps its one-process boundary and venv packages.
+    private EvaluationProfile? ResolvePython()
+    {
+        if (!OperatingSystem.IsWindows() || !LocalFile(ComfyPython)) return this;
+        string scripts = Path.GetDirectoryName(ComfyPython)!;
+        if (!Path.GetFileName(scripts).Equals("Scripts", StringComparison.OrdinalIgnoreCase)) return this;
+        string environment = Path.GetDirectoryName(scripts)!;
+        string config = Path.Combine(environment, "pyvenv.cfg");
+        if (!File.Exists(config)) return this;
+        if (new FileInfo(config).Length > 16_384) return null;
+
+        string? executable = null;
+        string? home = null;
+        foreach (string line in File.ReadLines(config))
+        {
+            var field = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (field.Length != 2) continue;
+            if (field[0] == "executable") executable = field[1];
+            if (field[0] == "home") home = field[1];
+        }
+        executable ??= Path.IsPathFullyQualified(home ?? "") ? Path.Combine(home!, "python.exe") : null;
+        string packages = ComfySitePackages ?? Path.Combine(environment, "Lib", "site-packages");
+        if (!LocalFile(executable) || executable!.Equals(ComfyPython, StringComparison.OrdinalIgnoreCase) ||
+            !PackageDirectory(packages)) return null;
+        return this with { ComfyPython = executable, ComfySitePackages = packages };
     }
 
     internal EvaluationAssets? Assets(string family) => family switch

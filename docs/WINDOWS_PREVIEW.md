@@ -24,7 +24,7 @@ For an unattended install with a desktop shortcut, use `msiexec /i TensorLathe-w
 - Use the CPU or an available CUDA or Vulkan device for supported casts. Actual choices depend on the GPU, driver, source, and target.
 - Get a conversion receipt with the job results and check the exported file in the intended loader.
 
-Advanced GGUF language workflows, EXL2 and EXL3, ONNX, and model-level fidelity comparisons require their separate development runtimes. Start with the app's format list for the input you are converting.
+Native ComfyUI checks and supported **Fit my GPU** workloads use the ComfyUI installation you connect. The preview ships the verification scripts. Installations of Python, ComfyUI, and their model weights are supplied separately. Advanced GGUF language workflows, EXL2 and EXL3, and ONNX still require their separate backends. Start with the app's format list for the input you are converting.
 
 ## Check newer model layouts
 
@@ -39,7 +39,15 @@ Save a profile JSON with the paths to an existing ComfyUI installation and its P
 }
 ```
 
-In PowerShell, set `MFC_EVALUATION_PROFILE` to the profile's full path, then launch TensorLathe from the same session. Open the checkpoint and review the available formats in **Manual**. The CLI and local server also honor this setting when launched from that session.
+In the desktop app, choose the profile in **Integrations → ComfyUI**. For the CLI and local server, set `MFC_EVALUATION_PROFILE` to its full path before starting the process. Open the checkpoint and review the available formats in **Manual**.
+
+## Go from an online model to ComfyUI
+
+1. Choose **Download model**, paste a Hugging Face model or file link, and choose **Find weights**. TensorLathe resolves the revision and recommends the documented ComfyUI file when it recognizes a supported SDXL Base or Qwen-Image-2512 layout. The file picker also exposes the other eligible downloads.
+2. Download the selected file, or choose **Verify and use a local copy** when the publisher supplies a SHA-256 for a single file. TensorLathe checks the exact pinned size and digest before opening that copy. Indexed shards still use the regular download and merge path.
+3. Use **Check load in ComfyUI** from the source or export when a trusted local runtime profile is connected. It opens the safetensors in the native checkpoint or diffusion loader and reports whether the text encoder and VAE opened. Choose **Compare in runtime** when you want a supported generation and fidelity comparison.
+
+A full SDXL Base checkpoint contains its text encoders and VAE. For Qwen-Image-2512, add matching local files to the profile under `qwen.text` (one encoder path) and `qwen.vae` (one VAE path). The online preflight identifies the stock workflow files and where they belong. Model weights and accompanying files are separate downloads.
 
 ## Verify the download
 

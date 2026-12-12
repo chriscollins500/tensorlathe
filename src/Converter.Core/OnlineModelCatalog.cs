@@ -1,16 +1,26 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ModelFormatConverter;
 
-public sealed record OnlineModelOption(string Id, string Name, long Bytes, int Shards, string? Sha256);
-public sealed record OnlineModelListing(string Provider, string Url, string Revision, IReadOnlyList<OnlineModelOption> Files);
+public sealed record OnlineModelOption(string Id, string Name, long Bytes, int Shards, string? Sha256)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OnlineComfyModelPlan? ComfyUi { get; init; }
+}
+
+public sealed record OnlineModelListing(string Provider, string Url, string Revision, IReadOnlyList<OnlineModelOption> Files)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RecommendedFileId { get; init; }
+}
 
 internal sealed record RemoteFile(string Path, Uri Url, long Bytes, string? Sha256, string? GitBlob, bool ExactSize);
 internal sealed record RemoteModel(OnlineModelOption Option, RemoteFile[] Weights, RemoteFile? Index, RemoteFile[] Companions);
 
-public static class OnlineModelCatalog
+public static partial class OnlineModelCatalog
 {
     private const string Hub = "huggingface.co";
     private const string Civitai = "civitai.com";
@@ -34,7 +44,7 @@ public static class OnlineModelCatalog
 
     public static async Task<OnlineModelListing> Inspect(string link, CancellationToken token = default)
     {
-        var (listing, _) = await Resolve(link, token);
+        var (listing, _) = await Resolve(link, token, includeComfyHandoff: true);
         return listing;
     }
 
@@ -54,19 +64,22 @@ public static class OnlineModelCatalog
         return clean.Uri.AbsoluteUri;
     }
 
-    internal static async Task<(OnlineModelListing Listing, RemoteModel[] Models)> Resolve(string link, CancellationToken token)
+    internal static async Task<(OnlineModelListing Listing, RemoteModel[] Models)> Resolve(string link, CancellationToken token,
+        bool includeComfyHandoff = false)
     {
         var input = new Uri(ValidateUrl(link));
-        return input.IdnHost == Hub ? await ResolveHub(input, token) : await ResolveCivitai(input, token);
+        return input.IdnHost == Hub ? await ResolveHub(input, includeComfyHandoff, token) : await ResolveCivitai(input, token);
     }
 
-    private static async Task<(OnlineModelListing, RemoteModel[])> ResolveHub(Uri input, CancellationToken token)
+    private static async Task<(OnlineModelListing, RemoteModel[])> ResolveHub(Uri input, bool includeComfyHandoff,
+        CancellationToken token)
     {
         var segments = SplitPath(input);
         if (segments.Length < 2 || segments.Length == 3 ||
             segments.Length >= 4 && segments[2] is not ("tree" or "blob" or "resolve"))
             throw new ConversionException("Use a Hugging Face model repository, tree, or weights file link.");
-        string repo = string.Join('/', segments.Take(2).Select(Uri.EscapeDataString));
+        string repositoryId = string.Join('/', segments.Take(2));
+        string repo = EscapedPath(repositoryId);
         string revision = segments.Length >= 4 ? segments[3] : "main";
         using var revisionInfo = await ReadJson(new Uri($"https://{Hub}/api/models/{repo}/revision/{Uri.EscapeDataString(revision)}"), Hub, token);
         var info = revisionInfo.RootElement;
@@ -76,16 +89,21 @@ public static class OnlineModelCatalog
         {
             var parts = canonical.Split('/');
             if (parts.Length != 2 || parts.Any(p => !SafeSegment(p))) throw new ConversionException("Invalid repository identity.");
-            repo = string.Join('/', parts.Select(Uri.EscapeDataString));
+            repositoryId = canonical;
+            repo = EscapedPath(repositoryId);
         }
         string handle = segments.Length > 4 ? string.Join('/', segments.Skip(4)) : "";
         bool explicitFile = segments.Length >= 4 && segments[2] != "tree";
         if (explicitFile && handle.Length == 0) throw new ConversionException("The Hugging Face link needs a weights filename.");
         string browseDir = explicitFile ? Parent(handle) : handle;
-        string treeSuffix = browseDir.Length == 0 ? "" : "/" + EscapedPath(browseDir);
+        string metadataDir = includeComfyHandoff
+            ? ComfyHubMetadataDirectory(repositoryId, browseDir, explicitFile ? handle : null)
+            : browseDir;
+        string treeSuffix = metadataDir.Length == 0 ? "" : "/" + EscapedPath(metadataDir);
         string canonicalUrl = $"https://{Hub}/{repo}/{(explicitFile ? "blob" : "tree")}/{commit}" +
             (handle.Length == 0 ? "" : "/" + EscapedPath(handle));
-        Uri tree = new($"https://{Hub}/api/models/{repo}/tree/{commit}{treeSuffix}?recursive={(explicitFile ? "false" : "true")}");
+        bool listRecursively = !explicitFile || metadataDir != browseDir;
+        Uri tree = new($"https://{Hub}/api/models/{repo}/tree/{commit}{treeSuffix}?recursive={(listRecursively ? "true" : "false")}");
         var files = new Dictionary<string, RemoteFile>(StringComparer.Ordinal);
         for (int page = 0; page < 12; page++)
         {
@@ -99,8 +117,10 @@ public static class OnlineModelCatalog
                 string? sha = item.TryGetProperty("lfs", out var lfs) ? Property(lfs, "oid") : null;
                 string? git = sha is null ? Property(item, "oid") : null;
                 if (!Hex(sha, 64) && !Hex(git, 40)) continue;
-                files.Add(path, new RemoteFile(path, new Uri($"https://{Hub}/{repo}/resolve/{commit}/{EscapedPath(path)}"),
-                    size, sha?.ToLowerInvariant(), git?.ToLowerInvariant(), true));
+                var file = new RemoteFile(path, new Uri($"https://{Hub}/{repo}/resolve/{commit}/{EscapedPath(path)}"),
+                    size, sha?.ToLowerInvariant(), git?.ToLowerInvariant(), true);
+                if (!files.TryAdd(path, file) && files[path] != file)
+                    throw new ConversionException("Hugging Face returned conflicting metadata for the same file.");
                 if (files.Count > 12_000) throw new ConversionException("Open a narrower Hugging Face subfolder.");
             }
             Uri? next = NextPage(response, tree);
@@ -109,29 +129,32 @@ public static class OnlineModelCatalog
             tree = next;
         }
         var models = new List<RemoteModel>();
-        var indexes = files.Values.Where(f => f.Path.EndsWith(".safetensors.index.json", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var candidates = browseDir == "" ? files.Values.ToArray() :
+            files.Values.Where(f => f.Path.StartsWith(browseDir + "/", StringComparison.Ordinal)).ToArray();
+        var indexes = candidates.Where(f => f.Path.EndsWith(".safetensors.index.json", StringComparison.OrdinalIgnoreCase));
         foreach (var index in indexes)
         {
             string directory = Parent(index.Path);
             string outputPath = index.Path[..^".index.json".Length];
             string outputStem = outputPath[..^".safetensors".Length];
-            var shards = files.Values.Where(f => f.Path.EndsWith(".safetensors", StringComparison.OrdinalIgnoreCase) &&
+            var shards = candidates.Where(f => f.Path.EndsWith(".safetensors", StringComparison.OrdinalIgnoreCase) &&
                 Parent(f.Path) == directory && f.Path.StartsWith(outputStem + "-", StringComparison.Ordinal) &&
                 BinaryInput.IsNumberedShard(f.Path)).OrderBy(f => f.Path, StringComparer.Ordinal).ToArray();
             if (shards.Length == 0 || explicitFile && handle != index.Path && !shards.Any(s => s.Path == handle)) continue;
-            var companions = Companions(directory, files.Values);
+            var companions = Companions(directory, candidates);
             models.Add(new(new OnlineModelOption(index.Path, Leaf(outputPath), Sum(shards, companions, index),
                 shards.Length, null), shards, index, companions));
         }
-        foreach (var file in files.Values.Where(f => IsWeight(f.Path) && !BinaryInput.IsNumberedShard(f.Path) &&
+        foreach (var file in candidates.Where(f => IsWeight(f.Path) && !BinaryInput.IsNumberedShard(f.Path) &&
                      (!explicitFile || f.Path == handle)))
         {
             var companions = Path.GetExtension(file.Path).Equals(".safetensors", StringComparison.OrdinalIgnoreCase)
-                ? Companions(Parent(file.Path), files.Values) : [];
+                ? Companions(Parent(file.Path), candidates) : [];
             models.Add(new(new OnlineModelOption(file.Path, Leaf(file.Path), Sum([file], companions),
                 1, file.Sha256), [file], null, companions));
         }
-        return Pack("Hugging Face", canonicalUrl, commit, models);
+        var (listing, choices) = Pack("Hugging Face", canonicalUrl, commit, models);
+        return (includeComfyHandoff ? DescribeComfyHubLayout(repositoryId, listing, files) : listing, choices);
     }
 
     private static async Task<(OnlineModelListing, RemoteModel[])> ResolveCivitai(Uri input, CancellationToken token)

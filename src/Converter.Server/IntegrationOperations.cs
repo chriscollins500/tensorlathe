@@ -3,17 +3,21 @@ namespace ModelFormatConverter.Server;
 internal sealed record InspectRequest(string Source, ArtifactKind Kind = ArtifactKind.Unknown, int Offset = 0, int Limit = 128);
 internal sealed record InspectionResult(string Path, ModelContainer Container, ArtifactKind Kind, string Architecture,
     bool AlreadyQuantized, long SourceBytes, int Shards, int TensorCount, IReadOnlyList<TensorSummary> Tensors,
-    IReadOnlyList<TargetOption> Targets, IReadOnlyList<string> Warnings, int Offset, int Limit);
+    IReadOnlyList<TargetOption> Targets, IReadOnlyList<string> Warnings, int Offset, int Limit,
+    IReadOnlyDictionary<string, ImageAppProfile>? AppCompatibility);
 internal sealed record ConvertSubmission(ConversionRequest Request, Guid? RequestId = null);
 internal sealed record VerificationSubmission(string Export, Guid? RequestId = null);
 internal sealed record RuntimeSubmission(string Export, string? BaseModel = null, DevicePreference Device = DevicePreference.Auto,
     Guid? RequestId = null);
 internal sealed record LegacySubmission(string Source, string Destination, Guid? RequestId = null);
 internal sealed record OnlineInspection(string Url);
+internal sealed record OnlineLocalMatchRequest(string Url, string FileId, string Source);
 internal sealed record DownloadSubmission(OnlineDownloadRequest Request, Guid? RequestId = null);
 internal sealed record MergeSubmission(string Source, string Destination, Guid? RequestId = null);
 internal sealed record RefinementSubmission(string Baseline, string Patch, string Destination, Guid? RequestId = null);
 internal sealed record CoverageRequest(string? Source = null);
+internal sealed record ComfyLoadRequest(string Source, string? ExpectedSha256 = null);
+internal sealed record ComfyExportLoadRequest(string Export);
 internal sealed record ModelLocation(string Path, bool Folder, long? Bytes);
 internal sealed record ModelLocations(IReadOnlyList<string> Roots, IReadOnlyList<ModelLocation> Items, int Offset, int Limit, bool HasMore);
 
@@ -61,7 +65,7 @@ internal sealed class IntegrationOperations(IntegrationScope scope, IntegrationJ
             return new InspectionResult(source.Path, source.Container, source.Kind, source.Architecture,
                 source.AlreadyQuantized, source.SourceBytes, source.Shards, source.TensorCount,
                 source.Tensors.Skip(request.Offset).Take(request.Limit).ToArray(), source.Targets, source.Warnings,
-                request.Offset, request.Limit);
+                request.Offset, request.Limit, source.Kind == ArtifactKind.LanguageModel ? null : ImageAppCompatibility.Describe(source));
         }, token);
     }
 
@@ -81,12 +85,12 @@ internal sealed class IntegrationOperations(IntegrationScope scope, IntegrationJ
     internal JobView Import(LegacySubmission request) =>
         jobs.Enqueue(new JobSpec(JobAction.ImportLegacy, Source: request.Source, Export: request.Destination), request.RequestId);
 
-    internal async Task<OnlineModelListing> Online(OnlineInspection request, CancellationToken token)
-    {
-        if (!_readers.Wait(0, token)) throw new ConflictException("The inspection and planning workers are busy. Retry shortly.");
-        try { return await OnlineModelCatalog.Inspect(request.Url, token); }
-        finally { _readers.Release(); }
-    }
+    internal Task<OnlineModelListing> Online(OnlineInspection request, CancellationToken token) =>
+        ReadAsync(() => OnlineModelCatalog.Inspect(request.Url, token), token);
+
+    internal Task<OnlineModelMatch> MatchLocalFile(OnlineLocalMatchRequest request, CancellationToken token) =>
+        ReadAsync(() => OnlineModelDownloader.MatchLocalFile(request.Url, request.FileId,
+            scope.Source(request.Source), token, scope.Read), token);
 
     internal JobView Download(DownloadSubmission submission) => jobs.Enqueue(
         new JobSpec(JobAction.Download, Source: submission.Request.Url, Export: submission.Request.Destination,
@@ -99,19 +103,24 @@ internal sealed class IntegrationOperations(IntegrationScope scope, IntegrationJ
         new JobSpec(JobAction.RefineConvRot, Source: request.Baseline, Export: request.Destination, Patch: request.Patch),
         request.RequestId);
 
-    internal async Task<System.Text.Json.JsonElement> Coverage(CoverageRequest request, CancellationToken token)
-    {
-        if (!_readers.Wait(0, token)) throw new ConflictException("The inspection and planning workers are busy. Retry shortly.");
-        try { return await ComfyCoverage.Query(request.Source is null ? null : scope.Source(request.Source), token, scope.Read); }
-        finally { _readers.Release(); }
-    }
+    internal Task<System.Text.Json.JsonElement> Coverage(CoverageRequest request, CancellationToken token) =>
+        ReadAsync(() => ComfyCoverage.Query(request.Source is null ? null : scope.Source(request.Source), token, scope.Read), token);
+
+    internal Task<ComfyLoadEvidence> ComfyLoad(ComfyLoadRequest request, CancellationToken token) =>
+        ReadAsync(() => ComfyCoverage.VerifyModelLoad(scope.Source(request.Source), request.ExpectedSha256, token, scope.Read), token);
+
+    internal Task<ComfyLoadEvidence> ComfyLoadExport(ComfyExportLoadRequest request, CancellationToken token) =>
+        ReadAsync(() => ComfyCoverage.VerifyExportLoad(scope.ExistingExport(request.Export), token, scope.Read), token);
 
     internal JobView Job(Guid id) => jobs.Get(id);
     internal JobPage Jobs(int offset, int limit) => jobs.List(offset, limit);
     internal JobView Pause(Guid id) => jobs.Pause(id);
     internal JobView Resume(Guid id) => jobs.Resume(id);
 
-    private async Task<T> Read<T>(Func<T> action, CancellationToken token)
+    private Task<T> Read<T>(Func<T> action, CancellationToken token) =>
+        ReadAsync(() => Task.FromResult(action()), token);
+
+    private async Task<T> ReadAsync<T>(Func<Task<T>> action, CancellationToken token)
     {
         if (!_readers.Wait(0, token)) throw new ConflictException("The inspection and planning workers are busy. Retry shortly.");
         try { return await Task.Run(action, token); }

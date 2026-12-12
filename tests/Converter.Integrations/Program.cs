@@ -34,7 +34,8 @@ string secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 string[] options = ["--read-root", read, "--write-root", write];
 if (language is not null) options = [..options, "--read-root", language];
 var expectedTools = new[] { "capabilities", "browse", "inspect", "plan", "start", "verify", "compare_runtime",
-    "import_legacy", "online", "download", "merge_shards", "refine_convrot", "comfy_models", "job", "jobs", "pause", "resume" }
+    "import_legacy", "online", "online_match_local", "download", "merge_shards", "refine_convrot", "comfy_models",
+    "comfy_load", "comfy_load_export", "job", "jobs", "pause", "resume" }
     .Select(name => "model_converter_" + name).ToHashSet();
 var id = Guid.NewGuid();
 string output = Path.Combine(write, "converted");
@@ -61,14 +62,27 @@ await using (var server = await Launch())
         new { request = new OnlineDownloadRequest("https://huggingface.co/hf-internal-testing/tiny-random-bert", Path.Combine(root, "denied")) }),
         HttpStatusCode.Forbidden);
     await Status(Auth(HttpMethod.Post, "/v1/online", new { url = "http://127.0.0.1" }), HttpStatusCode.BadRequest);
+    var localMatch = new { url = "http://127.0.0.1", fileId = "model.safetensors", source };
+    await Status(Auth(HttpMethod.Post, "/v1/online/match-local", localMatch with { source = outside }), HttpStatusCode.Forbidden);
+    await Status(Auth(HttpMethod.Post, "/v1/online/match-local", localMatch), HttpStatusCode.BadRequest);
+    await Status(Auth(HttpMethod.Post, "/v1/comfy-load", new { source = outside }), HttpStatusCode.Forbidden);
+    await Status(Auth(HttpMethod.Post, "/v1/comfy-load/export", new { export = root }), HttpStatusCode.Forbidden);
+    var invalidDigest = await Json(Auth(HttpMethod.Post, "/v1/comfy-load", new { source, expectedSha256 = "invalid" }),
+        HttpStatusCode.BadRequest);
+    Require(invalidDigest.ToString().Contains("64-character SHA-256", StringComparison.Ordinal),
+        "The model load did not validate the caller-supplied digest.");
     Require(!Directory.Exists(Path.Combine(root, "denied")), "Denied job wrote output.");
     Console.WriteLine("PASS local token, origin, host and filesystem boundaries");
 
     var schema = await Json(Auth(HttpMethod.Get, "/openapi/v1.json"), HttpStatusCode.OK);
-    Require(schema.GetProperty("paths").TryGetProperty("/v1/jobs/{id}/resume", out _) &&
+    var apiPaths = schema.GetProperty("paths");
+    string[] requiredPaths = ["/v1/jobs/{id}/resume", "/v1/online/match-local", "/v1/comfy-load", "/v1/comfy-load/export"];
+    Require(requiredPaths.All(path => apiPaths.TryGetProperty(path, out _)) &&
         schema.GetProperty("components").GetProperty("securitySchemes").TryGetProperty("localToken", out _), "Missing OpenAPI contract.");
     var inspection = await Json(Auth(HttpMethod.Post, "/v1/inspect", new { source, limit = 1 }), HttpStatusCode.OK);
     Require(inspection.GetProperty("tensorCount").GetInt32() == 1, "Inspect returned an unexpected tensor list.");
+    Require(inspection.GetProperty("appCompatibility").TryGetProperty("comfyUi", out var comfyProfile) &&
+        comfyProfile.TryGetProperty("formats", out _), "REST inspection did not expose documented destination compatibility.");
     var models = await Json(Auth(HttpMethod.Get, "/v1/models?directory=" + Uri.EscapeDataString(read)), HttpStatusCode.OK);
     Require(models.GetProperty("items").EnumerateArray().Any(item => item.GetProperty("path").GetString() == source),
         "Browse did not discover the approved model.");
@@ -130,6 +144,22 @@ await using (var server = await Launch())
     var completed = await WaitFor(id, result => State(result) == "Completed");
     string hash = completed.GetProperty("result").GetProperty("artifactSha256").GetString()!;
     Require(hash == Hash(Path.Combine(output, "model.safetensors")), "The published artifact hash differs.");
+    string tamperedExport = Directory.CreateDirectory(Path.Combine(write, "comfy-load-digest-check")).FullName;
+    File.Copy(Path.Combine(output, "report.json"), Path.Combine(tamperedExport, "report.json"));
+    string tamperedModel = Path.Combine(tamperedExport, "model.safetensors");
+    File.Copy(Path.Combine(output, "model.safetensors"), tamperedModel);
+    using (var file = new FileStream(tamperedModel, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+    {
+        file.Position = file.Length - 1;
+        int lastByte = file.ReadByte();
+        file.Position--;
+        file.WriteByte((byte)(lastByte ^ 1));
+    }
+    var tamperedLoad = await Json(Auth(HttpMethod.Post, "/v1/comfy-load/export", new { export = tamperedExport }),
+        HttpStatusCode.BadRequest);
+    Require(tamperedLoad.ToString().Contains("differs from its verified SHA-256", StringComparison.Ordinal),
+        "ComfyUI export loading did not reject modified weights before consulting its runtime.");
+    Console.WriteLine("PASS ComfyUI load scope, input digest validation, and altered export rejection");
     if (testVulkan)
     {
         var gpu = conversion with { Destination = Path.Combine(write, "vulkan"), Device = DevicePreference.Vulkan };
@@ -156,6 +186,18 @@ await using (var server = await Launch())
     }, mcpHttp), cancellationToken: token))
     {
         await CheckTools(mcp);
+        var deniedMatch = await mcp.CallToolAsync("model_converter_online_match_local",
+            new Dictionary<string, object?> { ["request"] = localMatch with { source = outside } }, cancellationToken: token);
+        Require(deniedMatch.IsError.GetValueOrDefault() &&
+            deniedMatch.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Any(part =>
+                part.Text.Contains("outside the configured read and write roots", StringComparison.Ordinal)),
+            "MCP looked up online model metadata before rejecting the unapproved local source.");
+        var deniedLoad = await mcp.CallToolAsync("model_converter_comfy_load_export",
+            new Dictionary<string, object?> { ["request"] = new { export = root } }, cancellationToken: token);
+        Require(deniedLoad.IsError.GetValueOrDefault() &&
+            deniedLoad.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Any(part =>
+                part.Text.Contains("configured write root", StringComparison.Ordinal)),
+            "MCP accepted an export folder outside its configured write root.");
         var status = await mcp.CallToolAsync("model_converter_job", new Dictionary<string, object?> { ["id"] = id }, cancellationToken: token);
         Require(!status.IsError.GetValueOrDefault() && status.StructuredContent is not null, "MCP did not return the REST job.");
         var unsupported = await mcp.CallToolAsync("model_converter_plan", new Dictionary<string, object?> { ["request"] = fit },
@@ -286,10 +328,18 @@ await using (var mcp = await McpClient.CreateAsync(new StdioClientTransport(new 
     await CheckTools(mcp);
     var request = new Dictionary<string, object?> { ["request"] = new { source, limit = 1 } };
     var result = await mcp.CallToolAsync("model_converter_inspect", request, cancellationToken: token);
-    Require(!result.IsError.GetValueOrDefault() && result.StructuredContent is not null, "MCP stdio inspection did not return structured content.");
+    Require(!result.IsError.GetValueOrDefault() && result.StructuredContent is { } details &&
+        details.GetProperty("appCompatibility").TryGetProperty("comfyUi", out _),
+        "MCP stdio inspection did not expose documented destination compatibility.");
     var denied = await mcp.CallToolAsync("model_converter_inspect",
         new Dictionary<string, object?> { ["request"] = new { source = outside } }, cancellationToken: token);
     Require(denied.IsError.GetValueOrDefault(), "MCP accepted a model outside its approved folders.");
+    var deniedLoad = await mcp.CallToolAsync("model_converter_comfy_load",
+        new Dictionary<string, object?> { ["request"] = new { source = outside } }, cancellationToken: token);
+    Require(deniedLoad.IsError.GetValueOrDefault() &&
+        deniedLoad.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Any(part =>
+            part.Text.Contains("outside the configured read and write roots", StringComparison.Ordinal)),
+        "MCP stdio passed an unapproved model path to the ComfyUI loader.");
     string destination = Path.Combine(write, "stdio-export");
     var submitted = await mcp.CallToolAsync("model_converter_start", new Dictionary<string, object?>
     {

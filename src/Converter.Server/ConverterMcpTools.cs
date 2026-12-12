@@ -17,7 +17,7 @@ internal sealed class ConverterMcpTools(IntegrationOperations api)
         InvokeAsync(() => api.Browse(directory, offset, limit, cancellationToken));
 
     [McpServerTool(Name = "model_converter_inspect", ReadOnly = true, UseStructuredContent = true)]
-    [Description("Inspect a local original model, checkpoint, LoRA, VAE, shard folder or GGUF in an approved root. Returns compatible targets and a page of tensors.")]
+    [Description("Inspect an approved local model. Returns available conversion targets, documented image app compatibility, and a page of tensors.")]
     public Task<InspectionResult> Inspect(InspectRequest request, CancellationToken cancellationToken) =>
         InvokeAsync(() => api.Inspect(request, cancellationToken));
 
@@ -43,9 +43,14 @@ internal sealed class ConverterMcpTools(IntegrationOperations api)
     public JobView Import(LegacySubmission submission) => Invoke(() => api.Import(submission));
 
     [McpServerTool(Name = "model_converter_online", ReadOnly = true, OpenWorld = true, UseStructuredContent = true)]
-    [Description("List verified file options and indexed shard sets for a Hugging Face or Civitai link. Returns exact model revisions and file IDs.")]
+    [Description("List verified file options and indexed shard sets for a Hugging Face or Civitai link. Returns exact revisions and optional documented ComfyUI handoff details.")]
     public Task<OnlineModelListing> Online(OnlineInspection request, CancellationToken cancellationToken) =>
         InvokeAsync(() => api.Online(request, cancellationToken));
+
+    [McpServerTool(Name = "model_converter_online_match_local", ReadOnly = true, OpenWorld = true, UseStructuredContent = true)]
+    [Description("Verify an approved local model file against a published online file's exact SHA-256 and revision.")]
+    public Task<OnlineModelMatch> MatchLocalFile(OnlineLocalMatchRequest request, CancellationToken cancellationToken) =>
+        InvokeAsync(() => api.MatchLocalFile(request, cancellationToken));
 
     [McpServerTool(Name = "model_converter_download", Destructive = false, OpenWorld = true, UseStructuredContent = true)]
     [Description("Download a selected public model into the configured write root. The converter verifies the publisher's file identities and merges indexed safetensors shards.")]
@@ -63,6 +68,16 @@ internal sealed class ConverterMcpTools(IntegrationOperations api)
     [Description("List the configured ComfyUI build's native denoisers, or match an approved local safetensors file against its shape detector.")]
     public Task<System.Text.Json.JsonElement> Coverage(CoverageRequest request, CancellationToken cancellationToken) =>
         InvokeAsync(() => api.Coverage(request, cancellationToken));
+
+    [McpServerTool(Name = "model_converter_comfy_load", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Check loading an approved safetensors model with the configured ComfyUI runtime. Use the runtime comparison job to check inference.")]
+    public Task<ComfyLoadEvidence> ComfyLoad(ComfyLoadRequest request, CancellationToken cancellationToken) =>
+        InvokeAsync(() => api.ComfyLoad(request, cancellationToken));
+
+    [McpServerTool(Name = "model_converter_comfy_load_export", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Check loading a digest-verified export with the configured ComfyUI runtime. Use the runtime comparison job to check inference.")]
+    public Task<ComfyLoadEvidence> ComfyLoadExport(ComfyExportLoadRequest request, CancellationToken cancellationToken) =>
+        InvokeAsync(() => api.ComfyLoadExport(request, cancellationToken));
 
     [McpServerTool(Name = "model_converter_job", ReadOnly = true, UseStructuredContent = true)]
     [Description("Get a job's live progress, completion status, error or complete report by UUID.")]

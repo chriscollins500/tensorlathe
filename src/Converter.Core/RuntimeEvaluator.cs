@@ -203,9 +203,9 @@ public static class RuntimeEvaluator
                     file.Write(bytes);
                 samplingDigest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
                 arguments.AddRange(["--sampling", samplingFile]);
-                if (gpuFit.MaximumVramBytes < long.MaxValue)
-                    arguments.AddRange(["--candidate-vram-bytes", gpuFit.MaximumVramBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
             }
+            if (gpuFit is { MaximumVramBytes: < long.MaxValue })
+                arguments.AddRange(["--candidate-vram-bytes", gpuFit.MaximumVramBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
             progress?.Report(new ConversionProgress("Comparing in runtime", null, 0, 0,
                 $"Running paired {(pairedDiffusion ? family.ToUpperInvariant() : "SDXL")} checks on {effectiveDevice.ToUpperInvariant()}"));
             if (nunchaku)
@@ -226,17 +226,23 @@ public static class RuntimeEvaluator
                 root.GetProperty("source_sha256").GetString() != expectedSource ||
                 root.GetProperty("artifact_sha256").GetString() != report.ArtifactSha256)
                 throw new ConversionException("The evaluated files do not match the source and export recorded in the report.");
-            if (gpuFit is not null && (!root.TryGetProperty("gpu_fit", out var benchmark) ||
-                benchmark.GetProperty("protocol").GetString() != GpuFit.Protocol ||
-                root.GetProperty("width").GetInt32() != gpuFit.Width || root.GetProperty("height").GetInt32() != gpuFit.Height))
-                throw new ConversionException("The GPU benchmark did not measure the requested workload.");
-            if (samplingDigest is not null && (!root.TryGetProperty("sampling_sha256", out var applied) ||
-                applied.GetString() != samplingDigest || !root.TryGetProperty("cases", out var cohort) ||
-                cohort.ValueKind != JsonValueKind.Array || cohort.GetArrayLength() != 4 ||
-                cohort.EnumerateArray().Count(row => row.GetProperty("split").GetString() == "holdout") != 3 ||
-                gpuFit!.MaximumVramBytes < long.MaxValue && (!root.GetProperty("gpu_fit").TryGetProperty("candidate_vram_bytes", out var testedBudget) ||
-                    testedBudget.GetInt64() != gpuFit.MaximumVramBytes)))
-                throw new ConversionException("The GPU benchmark did not prove the requested sampling profile, holdouts, and memory budget.");
+            if (gpuFit is not null)
+            {
+                if (!root.TryGetProperty("gpu_fit", out var benchmark) ||
+                    benchmark.GetProperty("protocol").GetString() != GpuFit.Protocol ||
+                    root.GetProperty("width").GetInt32() != gpuFit.Width || root.GetProperty("height").GetInt32() != gpuFit.Height)
+                    throw new ConversionException("The GPU benchmark did not measure the requested workload.");
+                if (gpuFit.MaximumVramBytes < long.MaxValue &&
+                    (!benchmark.TryGetProperty("candidate_vram_bytes", out var testedBudget) ||
+                     testedBudget.ValueKind != JsonValueKind.Number || !testedBudget.TryGetInt64(out long budget) ||
+                     budget != gpuFit.MaximumVramBytes))
+                    throw new ConversionException("The GPU benchmark did not prove the requested memory budget.");
+                if (samplingDigest is not null && (!root.TryGetProperty("sampling_sha256", out var applied) ||
+                    applied.GetString() != samplingDigest || !root.TryGetProperty("cases", out var cohort) ||
+                    cohort.ValueKind != JsonValueKind.Array || cohort.GetArrayLength() != 4 ||
+                    cohort.EnumerateArray().Count(row => row.GetProperty("split").GetString() == "holdout") != 3))
+                    throw new ConversionException("The GPU benchmark did not prove the requested sampling profile and holdouts.");
+            }
             bool qualified = root.GetProperty("qualified").GetBoolean();
             string[] pending = report.PendingChecks.ToArray();
             if (qualified && !report.RuntimeVerified) pending = pending.Skip(2).ToArray();

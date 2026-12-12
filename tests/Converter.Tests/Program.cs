@@ -360,6 +360,36 @@ Check("Lossless FP8 shard merge resumes and rejects a changed assembled payload"
         Require(!Directory.Exists(target) && ConversionEngine.HasPartial(target));
     }
 });
+Check("Hugging Face ComfyUI handoffs are revision-scoped and keep unknown variants manual", OnlineComfyHandoffTests.Run);
+if (OperatingSystem.IsWindows())
+    Check("ComfyUI worker resolves a Windows venv launcher without adding a child process", () =>
+    {
+        string root = D("comfy-python");
+        string comfy = Path.Combine(root, "comfy");
+        string venv = Path.Combine(root, "venv");
+        string scripts = Path.Combine(venv, "Scripts");
+        string sitePackages = Path.Combine(venv, "Lib", "site-packages");
+        Directory.CreateDirectory(comfy);
+        Directory.CreateDirectory(scripts);
+        Directory.CreateDirectory(sitePackages);
+        string launcher = Path.Combine(scripts, "python.exe");
+        string interpreter = Path.Combine(root, "python.exe");
+        File.WriteAllText(Path.Combine(comfy, "sd.py"), "");
+        File.WriteAllText(launcher, "");
+        File.WriteAllText(interpreter, "");
+        File.WriteAllText(Path.Combine(venv, "pyvenv.cfg"), $"home = {root}\nexecutable = {interpreter}\n");
+        string path = Path.Combine(root, "profile.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(new { comfyRoot = root, comfyPython = launcher }, ConverterJson.Options));
+        const string variable = "MFC_EVALUATION_PROFILE";
+        string? previous = Environment.GetEnvironmentVariable(variable);
+        try
+        {
+            Environment.SetEnvironmentVariable(variable, path);
+            var profile = EvaluationProfile.Load();
+            Require(profile?.ComfyPython == interpreter && profile.ComfySitePackages == sitePackages);
+        }
+        finally { Environment.SetEnvironmentVariable(variable, previous); }
+    });
 Check("Online HTTPS origins and credential-free provider links are enforced", () =>
 {
     Require(OnlineModelCatalog.ValidateUrl("https://hf.co/Qwen/Qwen3.8-Flash-Next-FP8/tree/main")

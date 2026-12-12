@@ -36,7 +36,7 @@
       </section>
       <div id="loaded" hidden>
         <section class="source-strip" aria-labelledby="source-name">
-          <div class="source-title"><p class="field-label">Source model</p><h2 id="source-name"></h2><p id="source-kind" class="secondary"></p><button type="button" class="text-button" id="reload-source" hidden>Reload changed source</button><button type="button" class="text-button" id="merge-shards" hidden>Merge original shards</button><button type="button" class="text-button" id="probe-comfy" hidden>Check ComfyUI model family</button><p id="comfy-match" class="secondary" role="status" hidden></p></div>
+          <div class="source-title"><p class="field-label">Source model</p><h2 id="source-name"></h2><p id="source-kind" class="secondary"></p><p id="source-online" class="secondary" hidden></p><button type="button" class="text-button" id="reload-source" hidden>Reload changed source</button><button type="button" class="text-button" id="merge-shards" hidden>Merge original shards</button><button type="button" class="text-button" id="probe-comfy" hidden>Check ComfyUI model family</button><button type="button" class="text-button" id="verify-source-comfy" hidden>Check load in ComfyUI</button><p id="comfy-match" class="secondary" role="status" hidden></p><p id="source-comfy-load" class="secondary" role="status" hidden></p></div>
           <dl class="source-summary"><div><dt>Size</dt><dd id="source-size"></dd></div><div><dt>Tensors</dt><dd id="source-tensors"></dd></div><div><dt>Shards</dt><dd id="source-shards"></dd></div></dl>
         </section>
         <div class="work-grid">
@@ -141,6 +141,7 @@
           <div class="integration-setting"><label for="explorer-integration"><input type="checkbox" id="explorer-integration"> Explorer model actions</label><p class="secondary">Open model files and shard folders in this workspace from Explorer.</p></div>
           <div class="integration-setting"><label for="windows-notifications"><input type="checkbox" id="windows-notifications"> Background completion notifications</label><p class="secondary">See the result when the converter is in the background.</p></div>
           <div class="integration-setting"><h3>Local API and MCP</h3><p class="secondary">Use the server executable with the setup commands in the integration guide.</p><code id="server-path"></code><button class="button quiet" id="copy-server-path">Copy executable path</button></div>
+          <div class="integration-setting"><h3>ComfyUI</h3><p id="comfy-profile-status" class="secondary" role="status"></p><button class="button quiet" id="choose-comfy-profile" type="button">Choose local runtime profile</button></div>
         </article>
       </div>
     </section>
@@ -172,7 +173,9 @@
         <label for="online-file">Weights file or indexed shard set</label>
         <select id="online-file"></select>
         <p id="online-details" class="secondary"></p>
+        <div id="online-comfy" hidden></div>
         <button type="button" id="start-download" class="button primary">Choose folder and download</button>
+        <button type="button" id="reuse-download" class="button quiet" hidden>Verify and use a local copy</button>
       </div>
     </form>
   </dialog>

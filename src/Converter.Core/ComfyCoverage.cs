@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace ModelFormatConverter;
 
-public static class ComfyCoverage
+public static partial class ComfyCoverage
 {
     private const string Script = "comfy_architectures.py";
     internal const int MaximumPackingWeights = 24_576;
