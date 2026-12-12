@@ -11,9 +11,15 @@ internal static class ModelWorkers
         {
             if (Environment.GetEnvironmentVariable("MFC_WORKER_DIRECTORY") is { Length: > 0 } configured)
                 return Path.GetFullPath(configured);
-            string local = Path.Combine(AppContext.BaseDirectory, "worker");
+            string baseDirectory = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+            string packageDirectory = Path.GetFileName(baseDirectory) is "cli" or "server"
+                ? Path.GetDirectoryName(baseDirectory)! : baseDirectory;
+            string local = Path.Combine(baseDirectory, "worker");
             if (Directory.Exists(local)) return local;
-            return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "worker"));
+            string compatibility = Path.Combine(packageDirectory, "compat");
+            return File.Exists(Path.Combine(packageDirectory, "ModelFormatConverter.exe")) &&
+                File.Exists(Path.Combine(compatibility, "comfy_architectures.py")) ? compatibility :
+                Path.GetFullPath(Path.Combine(baseDirectory, "..", "worker"));
         }
     }
 

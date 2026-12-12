@@ -21,8 +21,11 @@ if (args.Length == 0 || args[0] is "--help" or "-h" or "help")
           import-legacy <checkpoint> <new-import-folder>
           online <Hugging-Face-or-Civitai-link>
           download <model-link> <new-model-folder> [--file <online-option-id>]
+          match-online <model-link> <local-model-file> --file <online-option-id>
           merge <safetensors-index-or-folder> <new-model-folder>
           comfy-models [safetensors-source]
+          comfy-load <model.safetensors> [--sha256 <provider-digest>]
+          comfy-load-export <export-folder>
 
         Native: auto, fp16, bf16, fp8, fp8-e5m2, int8, convrot, int4-convrot, w6a8, w5a8, w4a8, w3a8, mxfp8, nvfp4
         GGUF: q8_0, q6_k, q5_k, q5_k_m, q4_k, q4_k_m, q3_k, q3_k_m, q2_k, iq4_nl, iq4_xs, iq3_s, iq2_s, iq2_xs, iq2_xxs, mxfp4
@@ -72,8 +75,13 @@ try
         "download" when args.Length == 3 || args.Length == 5 && args[3] == "--file" =>
             await OnlineModelDownloader.Run(new(args[1], args[2], args.Length == 5 ? args[4] : null),
                 new ConsoleProgress(), cancellation.Token),
+        "match-online" when args.Length == 5 && args[3] == "--file" =>
+            await OnlineModelDownloader.MatchLocalFile(args[1], args[4], args[2], cancellation.Token),
         "merge" when args.Length == 3 => OnlineModelDownloader.MergeLocal(args[1], args[2], new ConsoleProgress(), cancellation.Token),
         "comfy-models" when args.Length <= 2 => await ComfyCoverage.Query(args.Length == 2 ? args[1] : null, cancellation.Token),
+        "comfy-load" when args.Length == 2 || args.Length == 4 && args[2] == "--sha256" =>
+            await ComfyCoverage.VerifyModelLoad(args[1], args.Length == 4 ? args[3] : null, cancellation.Token),
+        "comfy-load-export" when args.Length == 2 => await ComfyCoverage.VerifyExportLoad(args[1], cancellation.Token),
         "plan" => ConversionEngine.Plan(ParseRequest(args), cancellation.Token),
         "run" or "resume" => ConversionEngine.Run(ParseRequest(args), args[0] == "resume", new ConsoleProgress(), cancellation.Token),
         _ => throw new ConversionException("Unknown command or arguments. Use --help.")

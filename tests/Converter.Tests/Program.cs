@@ -360,6 +360,7 @@ Check("Lossless FP8 shard merge resumes and rejects a changed assembled payload"
         Require(!Directory.Exists(target) && ConversionEngine.HasPartial(target));
     }
 });
+Check("Hugging Face ComfyUI handoffs are revision-scoped and keep unknown variants manual", OnlineComfyHandoffTests.Run);
 Check("Online HTTPS origins and credential-free provider links are enforced", () =>
 {
     Require(OnlineModelCatalog.ValidateUrl("https://hf.co/Qwen/Qwen3.8-Flash-Next-FP8/tree/main")

@@ -43,9 +43,12 @@ internal static class FidelityOptimizer
         var recipes = fit is null ? FidelityRecipes(plan.Target.Format, shortlist) :
             fit.Recipes.Select(recipe => new Recipe(recipe.Recipe, recipe.Target, recipe.Depth)).ToList();
 
+        string version = fit is null ? FidelityJournalVersion :
+            fit.Workload.Sampling is null && fit.Workload.MaximumVramBytes < long.MaxValue
+                ? ConversionEngine.Version + "/fit-budget-v2" : ConversionEngine.Version;
+        string? profileStamp = EvaluationProfile.Load()?.Stamp();
         string key = ConversionEngine.HashText(JsonSerializer.Serialize(
-            new { Protocol, Version = fit is null ? FidelityJournalVersion : ConversionEngine.Version, request, baseProof, recipes,
-                Profile = EvaluationProfile.Load()?.Stamp() }, ConverterJson.Options));
+            new { Protocol, Version = version, request, baseProof, recipes, Profile = profileStamp }, ConverterJson.Options));
         string journalPath = Path.Combine(stage, "fidelity.json");
         ConversionEngine.RejectLink(journalPath);
         if (existing)
@@ -80,6 +83,7 @@ internal static class FidelityOptimizer
             using var document = BinaryInput.ReadSmallJson(fitProgressPath);
             var saved = document.Deserialize<FitProgress>(ConverterJson.Options);
             if (saved is null || saved.Key != key || saved.Trials is null || saved.Trials.Length > recipes.Count ||
+                !GpuFit.ValidEquivalentTrials(saved.Trials) ||
                 !saved.Trials.Select(trial => (trial.Recipe, trial.Target)).SequenceEqual(
                     recipes.Take(saved.Trials.Length).Select(recipe => (recipe.Id, recipe.Target))))
                 throw new ConversionException("The saved GPU measurements do not match this job.");
@@ -131,15 +135,21 @@ internal static class FidelityOptimizer
                 if (!MatchesRecipe(report, recipe, calibration))
                     throw new ConversionException("A staged artifact does not match its candidate recipe and source.");
                 verifiedCandidate = true;
-                if (fit is not null ? RuntimeEvaluator.SupportsGpuFit(report.Architecture, report.Kind) : RuntimeEvaluator.Supports(report))
-                    report = fit is not null
-                        ? RuntimeEvaluator.RunFitCandidate(candidate.Destination, report, fit.Workload, baselineCache,
-                            progress, token, trialRead).GetAwaiter().GetResult()
-                        : RuntimeEvaluator.Run(candidate.Destination, request.EvaluationBase,
+                var equivalent = fit is null ? null : GpuFit.EquivalentTrial(recipe.Id, report, fitTrials);
+                if (equivalent is not null && profileStamp != EvaluationProfile.Load()?.Stamp())
+                    equivalent = null;
+                if (equivalent is null)
+                {
+                    if (fit is not null && RuntimeEvaluator.SupportsGpuFit(report.Architecture, report.Kind))
+                        report = RuntimeEvaluator.RunFitCandidate(candidate.Destination, report, fit.Workload, baselineCache,
+                            progress, token, trialRead).GetAwaiter().GetResult();
+                    else if (fit is null && RuntimeEvaluator.Supports(report))
+                        report = RuntimeEvaluator.Run(candidate.Destination, request.EvaluationBase,
                             request.Device == DevicePreference.Vulkan ? DevicePreference.Auto : request.Device,
                             progress, token, trialRead, selection: true).GetAwaiter().GetResult();
+                }
                 reports.Add(recipe.Id, report);
-                if (fit is not null) fitTrials.Add(GpuFit.Trial(recipe.Id, recipe.Target, report));
+                if (fit is not null) fitTrials.Add(equivalent ?? GpuFit.Trial(recipe.Id, recipe.Target, report));
                 else
                 {
                     var scores = Scores(report.RuntimeEvidence);

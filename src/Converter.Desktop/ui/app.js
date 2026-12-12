@@ -48,6 +48,8 @@ bridge?.addEventListener("message", ({ data }) => {
     state.plan = null;
     state.sourceChanged = true;
     byId("reload-source").hidden = false;
+    byId("source-comfy-load").hidden = true;
+    byId("source-online").hidden = true;
     notice(data.data);
     renderControls();
   }
@@ -104,6 +106,7 @@ function formatName(value) {
 function applyWorkspace(snapshot) {
   const changed = state.source?.path !== snapshot.source?.path;
   state.source = snapshot.source;
+  state.onlineMatch = snapshot.onlineMatch;
   state.sourceChanged = false;
   byId("reload-source").hidden = true;
   state.destination = snapshot.destination;
@@ -113,6 +116,8 @@ function applyWorkspace(snapshot) {
   state.pendingDownload = snapshot.pendingDownload;
   state.runtimeEvaluationAvailable = snapshot.runtimeEvaluationAvailable;
   state.comfyCoverageAvailable = snapshot.comfyCoverageAvailable;
+  set("comfy-profile-status", state.comfyCoverageAvailable ? "Local runtime profile connected." :
+    "Connect a trusted local runtime profile to check loads and run supported GPU benchmarks.");
   state.suggestion = snapshot.suggestion;
   if (changed && state.source) {
     const available = state.source.targets.filter(t => t.available);
@@ -123,6 +128,7 @@ function applyWorkspace(snapshot) {
     state.pins = new Set();
     state.languageCalibration = null;
     selectedTensor = null;
+    byId("source-comfy-load").hidden = true;
     byId("requantize").checked = false;
     byId("float-matmul").checked = false;
     byId("device").value = "Auto";
@@ -201,6 +207,11 @@ function renderWorkbench() {
   byId("empty").hidden = !!s;
   byId("loaded").hidden = !s;
   if (!s) return;
+  byId("verify-source-comfy").hidden = !state.comfyCoverageAvailable || s.shards !== 1 ||
+    s.container !== "Safetensors" || !["Checkpoint", "DiffusionModel"].includes(s.kind);
+  const match = state.onlineMatch;
+  byId("source-online").hidden = !match;
+  set("source-online", match ? `Online source receipt for ${match.provider} revision ${match.revision.slice(0, 12)}` : "");
   set("source-name", pathName(s.path));
   byId("source-name").title = s.path;
   let identity = ({ DiffusionModel: "Diffusion model", Checkpoint: "Checkpoint", LoRA: "LoRA", Vae: "VAE",
@@ -383,8 +394,9 @@ function renderControls() {
   byId("pause").hidden = !state.running;
   byId("progress-pause").hidden = !state.running;
   byId("open").disabled = state.running;
-  for (const id of ["open-online", "merge-shards", "resume-download", "probe-comfy"])
+  for (const id of ["open-online", "merge-shards", "resume-download", "probe-comfy", "choose-comfy-profile"])
     byId(id).disabled = state.running;
+  byId("verify-source-comfy").disabled = state.running || state.sourceChanged;
   byId("open-folder").disabled = state.running;
   byId("choose-destination").disabled = state.running;
   byId("import-workflow").disabled = state.running;
@@ -664,6 +676,17 @@ function renderHistory() {
   actions.append(button("Show in Explorer", () => rpc("showExport", { id: item.id })),
     button("Verify SHA-256", async () => { await rpc("verify", { id: item.id }); set("audit-state", "SHA-256 matches the export report."); }),
     button("Branch recipe", async () => { applyWorkspace(await rpc("branch", { id: item.id })); view("workbench"); }));
+  if (state.comfyCoverageAvailable && r.artifactFile === "model.safetensors" &&
+      ["Checkpoint", "DiffusionModel"].includes(r.kind)) {
+    const verifyLoad = button("Check load in ComfyUI", async () => {
+      const checked = await checkComfyLoad({ id: item.id });
+      const current = state.history.findIndex(entry => entry.id === item.id);
+      if (checked && current >= 0) state.history[current] = { ...state.history[current], comfyLoad: checked };
+      renderHistory();
+    });
+    verifyLoad.disabled = state.running;
+    actions.append(verifyLoad);
+  }
   if (item.runtimeComparable) {
     const compare = button(language ? "Check text generation" : "Compare in runtime", async () => {
       if (state.running) return;
@@ -694,6 +717,7 @@ function renderHistory() {
     tag("p", typeof comparison?.workload === "string" ? comparison.workload :
       runtimeDimensions(comparison) ?? r.pendingChecks[0] ?? r.runtime));
   if (r.selectionEvidence) proof.append(tag("p", r.selectionEvidence.decision));
+  if (item.comfyLoad) proof.append(tag("p", comfyLoadSummary(item.comfyLoad)));
   if (r.gpuFit) proof.append(tag("p", `${formatBytes(r.gpuFit.workload.maximumVramBytes)} GPU budget · ${r.gpuFit.workload.width} × ${r.gpuFit.workload.height}`));
   if (r.fullPrecisionMatmul?.length) {
     const scope = r.fullPrecisionMatmul.includes("*") ? "All packed linears" : `${r.fullPrecisionMatmul.length} packed linears`;
@@ -735,6 +759,18 @@ function renderHistory() {
   detail.append(tag("h2", pathName(item.request.destination)), actions, metrics, proof);
   if (comparison?.performance || comparison?.isolated_arms) detail.append(runtimePerformance(comparison));
   if (r.gpuFit) detail.append(gpuFitComparison(r.gpuFit));
+  if (r.nativeTimings) {
+    const timings = r.nativeTimings;
+    const phases = tag("details");
+    phases.append(tag("summary", timings.resumedFromCheckpoint ? "Conversion timing since resume" : "Conversion timing"));
+    const breakdown = tag("dl", "", "result-metrics");
+    resultMetric(breakdown, "Read layout and plan", duration(timings.planningSeconds));
+    if (timings.sourceHashSeconds != null) resultMetric(breakdown, "Read and hash source", duration(timings.sourceHashSeconds));
+    resultMetric(breakdown, "Encode and save checkpoints", duration(timings.encodeAndCheckpointSeconds));
+    resultMetric(breakdown, "Verify and copy companions", duration(timings.verifyAndCopyCompanionsSeconds));
+    phases.append(breakdown);
+    detail.append(phases);
+  }
   detail.append(proofLinks, auditState);
   if (r.weightEvidence?.length) {
     detail.append(tag("h3", r.activationCalibrationSha256 ? "Measured recipe error" : "Measured weight error"));
@@ -807,9 +843,17 @@ function runtimePerformance(comparison) {
 function gpuFitComparison(fit) {
   const details = tag("details");
   details.append(tag("summary", "GPU benchmark candidates"));
+  if (fit.lowestVramRecipe || fit.highestFidelityRecipe) {
+    const leaders = tag("dl", "", "result-metrics");
+    resultMetric(leaders, "Fastest qualifying", fit.selectedRecipe);
+    if (fit.lowestVramRecipe) resultMetric(leaders, "Lowest measured VRAM", fit.lowestVramRecipe);
+    if (fit.highestFidelityRecipe) resultMetric(leaders, "Closest to source", fit.highestFidelityRecipe);
+    details.append(leaders);
+  }
   const list = tag("ul");
   for (const candidate of fit.trials) {
-    const status = candidate.recipe === fit.selectedRecipe ? "Selected" : candidate.detail ??
+    const status = candidate.recipe === fit.selectedRecipe ? "Selected" : candidate.equivalentMeasuredRecipe ?
+      `Identical weights to ${candidate.equivalentMeasuredRecipe}` : candidate.detail ??
       (candidate.peakDeviceBytes > fit.workload.maximumVramBytes ? "Over GPU budget" : "Qualified");
     const measured = candidate.warmImageSeconds == null ? "" :
       ` · ${duration(candidate.warmImageSeconds)} warm · ${formatBytes(candidate.peakDeviceBytes)} peak`;
@@ -861,6 +905,37 @@ bind("open-online", () => { byId("download-dialog").showModal(); byId("model-lin
 bind("close-download", () => byId("download-dialog").close());
 bind("resume-download", () => acquireModel("resumeDownload"));
 bind("merge-shards", () => acquireModel("mergeShards"));
+bind("choose-comfy-profile", async () => { applyWorkspace(await rpc("chooseComfyProfile")); });
+bind("verify-source-comfy", async () => {
+  const path = state.source.path;
+  const display = byId("source-comfy-load");
+  display.hidden = false;
+  display.textContent = "Checking the local loader.";
+  try {
+    const checked = await checkComfyLoad({});
+    if (checked && path === state.source?.path && !state.sourceChanged) display.textContent = comfyLoadSummary(checked);
+  } catch (error) {
+    if (path === state.source?.path) display.textContent = error.message;
+  }
+});
+
+function comfyLoadSummary(proof) {
+  const result = `Loaded ${proof.model} in ComfyUI ${proof.comfyVersion}`;
+  return proof.missingInputs.length ? `${result}. Workflow still needs ${proof.missingInputs.join(" and ")}.` :
+    `${result} with a text encoder and VAE. Generation can be checked separately.`;
+}
+async function checkComfyLoad(data) {
+  if (state.running) return null;
+  state.running = true;
+  renderControls();
+  try {
+    return await rpc("checkComfyLoad", data);
+  } finally {
+    state.running = false;
+    byId("progress-strip").hidden = true;
+    renderControls();
+  }
+}
 bind("probe-comfy", async () => {
   const path = state.source.path;
   const display = byId("comfy-match");
@@ -897,6 +972,7 @@ byId("download-form").addEventListener("submit", async e => {
       return option;
     }));
     set("online-status", `${listing.provider} · Revision ${listing.revision.slice(0, 12)}`);
+    if (listing.recommendedFileId) byId("online-file").value = listing.recommendedFileId;
     byId("online-options").hidden = false;
     showOnlineFile();
   } catch (error) {
@@ -914,9 +990,29 @@ bind("start-download", async () => {
 function selectedOnlineFile() {
   return onlineListing?.files.find(file => file.id === byId("online-file").value);
 }
+bind("reuse-download", async () => {
+  const file = selectedOnlineFile();
+  if (!file) return;
+  byId("download-dialog").close();
+  await acquireModel("matchOnlineModel", { url: onlineListing.url, fileId: file.id });
+});
 function showOnlineFile() {
   const file = selectedOnlineFile();
   if (!file) return;
+  byId("reuse-download").hidden = file.shards !== 1 || !file.sha256;
+  const handoff = byId("online-comfy");
+  handoff.replaceChildren();
+  handoff.hidden = !file.comfyUi;
+  if (file.comfyUi) {
+    const { loader, modelFolder, requiredFiles } = file.comfyUi;
+    handoff.append(tag("p", `ComfyUI loader ${loader}. Model folder models/${modelFolder}.`, "secondary"));
+    if (requiredFiles.length) {
+      const requirements = tag("ul");
+      for (const item of requiredFiles)
+        requirements.append(tag("li", `${item.role} · models/${item.modelFolder}/${item.name}`, "secondary"));
+      handoff.append(requirements);
+    }
+  }
   const summary = file.shards > 1 ? `${file.shards} shards merge into one model` : file.name;
   set("online-details", `${summary} · ${formatBytes(file.bytes)} to download` +
       (file.sha256 ? ` · SHA-256 ${file.sha256.slice(0, 12)}…` : ""));

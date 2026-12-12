@@ -122,6 +122,8 @@ internal sealed class ConverterWindow : Window
         {
             Directory.CreateDirectory(_profile);
             _workspace = LocalWorkspace.Load(WorkspacePath);
+            if (Environment.GetEnvironmentVariable("MFC_EVALUATION_PROFILE") is null && File.Exists(_workspace.ComfyProfile))
+                Environment.SetEnvironmentVariable("MFC_EVALUATION_PROFILE", _workspace.ComfyProfile);
             var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(_profile, "WebView2"));
             await _view.EnsureCoreWebView2Async(environment);
             var browser = _view.CoreWebView2;
@@ -173,9 +175,12 @@ internal sealed class ConverterWindow : Window
                 "openModelFolder" => await PickModelFolder(),
                 "inspectOnline" => await OnlineModelCatalog.Inspect(input.GetProperty("url").GetString() ?? ""),
                 "downloadModel" => await DownloadModel(input),
+                "matchOnlineModel" => await MatchOnlineModel(input),
                 "resumeDownload" => await ResumeDownload(),
                 "mergeShards" => await MergeShards(),
                 "comfyCoverage" => await ComfyCoverage.Query(_source?.Path),
+                "checkComfyLoad" => await CheckComfyLoad(input.TryGetProperty("id", out var loadId) ? loadId.GetGuid() : null),
+                "chooseComfyProfile" => ChooseComfyProfile(),
                 "chooseDestination" => PickDestination(),
                 "importSampling" => PickSampling(),
                 "chooseLanguageCalibration" => PickLanguageCalibration(),
@@ -236,6 +241,8 @@ internal sealed class ConverterWindow : Window
         branch = _branch,
         pending = _workspace.Pending,
         pendingDownload = _workspace.PendingDownload,
+        onlineMatch = _source is { } source && SameFile(_workspace.OnlineMatch?.File, source.Path)
+            ? _workspace.OnlineMatch : null,
         runtimeEvaluationAvailable = RuntimeEvaluator.Available,
         comfyCoverageAvailable = ComfyCoverage.Available,
         suggestion = _source is null ? null : _workspace.Suggest(_source)
@@ -292,6 +299,24 @@ internal sealed class ConverterWindow : Window
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
     }
 
+    private object ChooseComfyProfile()
+    {
+        EnsureIdle();
+        var dialog = new OpenFileDialog { Title = "Choose a trusted local ComfyUI runtime profile", Filter = "ComfyUI runtime profile|*.json" };
+        if (dialog.ShowDialog(this) != true) return Snapshot();
+        const string setting = "MFC_EVALUATION_PROFILE";
+        string? previous = Environment.GetEnvironmentVariable(setting);
+        Environment.SetEnvironmentVariable(setting, dialog.FileName);
+        if (!ComfyCoverage.Available)
+        {
+            Environment.SetEnvironmentVariable(setting, previous);
+            throw new ConversionException("The profile must point to a local ComfyUI folder and its working Python interpreter.");
+        }
+        _workspace.ComfyProfile = dialog.FileName;
+        _workspace.Save(WorkspacePath);
+        return Snapshot();
+    }
+
     private string? PickDestination()
     {
         EnsureIdle();
@@ -324,6 +349,33 @@ internal sealed class ConverterWindow : Window
         return destination is null ? Snapshot() : await RunDownload(new(url, destination, id));
     }
 
+    private async Task<object> MatchOnlineModel(JsonElement input)
+    {
+        EnsureIdle();
+        string url = OnlineModelCatalog.ValidateUrl(input.GetProperty("url").GetString() ?? "");
+        string id = input.GetProperty("fileId").GetString() ?? "";
+        var dialog = new OpenFileDialog { Title = "Choose the existing copy of this model",
+            Filter = "Model weights|*.safetensors;*.gguf", Multiselect = false };
+        if (dialog.ShowDialog(this) != true) return Snapshot();
+        using var cancellation = new CancellationTokenSource();
+        _active = cancellation;
+        try
+        {
+            ReportProgress(new ConversionProgress("Checking existing model", null, 0, 0, "Verifying the file against the publisher's SHA-256"));
+            var match = await Task.Run(() => OnlineModelDownloader.MatchLocalFile(url, id, dialog.FileName, cancellation.Token));
+            await Open(match.File);
+            _workspace.OnlineMatch = match;
+            _workspace.Save(WorkspacePath);
+            return Snapshot();
+        }
+        finally
+        {
+            _active = null;
+            if (_closeAfterJob) Close();
+            else DeliverShellSelection();
+        }
+    }
+
     private Task<object> ResumeDownload() => RunDownload(_workspace.PendingDownload ??
         throw new ConversionException("There is no pending model download."));
 
@@ -340,8 +392,10 @@ internal sealed class ConverterWindow : Window
             var progress = new Progress<ConversionProgress>(ReportProgress);
             var result = await Task.Run(() => OnlineModelDownloader.Run(request, progress, cancellation.Token));
             _workspace.PendingDownload = null;
+            string downloaded = Path.Combine(request.Destination, result.ModelFile);
+            await Open(downloaded);
+            _workspace.OnlineMatch = new(downloaded, result.ModelSha256, result.ModelBytes, result.Provider, result.Revision);
             _workspace.Save(WorkspacePath);
-            await Open(Path.Combine(request.Destination, result.ModelFile));
             NotifyWindows("Model download complete", result.ModelFile);
             return Snapshot();
         }
@@ -535,6 +589,41 @@ internal sealed class ConverterWindow : Window
         return Task.Run(() => ConversionEngine.Verify(job.Request.Destination));
     }
 
+    private async Task<ComfyLoadEvidence> CheckComfyLoad(Guid? id)
+    {
+        EnsureIdle();
+        var source = _source;
+        string? export = id is { } exportId ? Job(exportId).Request.Destination : null;
+        if (source is null && export is null) throw new ConversionException("Open a model or select an export first.");
+        string? digest = source is not null && SameFile(_workspace.OnlineMatch?.File, source.Path) ?
+            _workspace.OnlineMatch?.Sha256 : null;
+        using var cancellation = new CancellationTokenSource();
+        _active = cancellation;
+        try
+        {
+            ReportProgress(new ConversionProgress("Checking ComfyUI load", null, 0, 0, "Opening the weights with the local loader"));
+            var proof = await Task.Run(() => export is null
+                ? ComfyCoverage.VerifyModelLoad(source!.Path, digest, cancellation.Token)
+                : ComfyCoverage.VerifyExportLoad(export, cancellation.Token));
+            if (id is { } checkedId)
+            {
+                var item = Job(checkedId);
+                _workspace.History[_workspace.History.IndexOf(item)] = item with { ComfyLoad = proof };
+                _workspace.Save(WorkspacePath);
+            }
+            return proof;
+        }
+        finally
+        {
+            _active = null;
+            if (_closeAfterJob) Close();
+            else DeliverShellSelection();
+        }
+    }
+
+    private static bool SameFile(string? left, string right) =>
+        string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
     private async Task<ExportHistory?> VerifyRuntime(Guid id)
     {
         EnsureIdle();
@@ -661,6 +750,7 @@ internal sealed record SavedRecipe(Guid Id, string Name, int Version, RecipeDraf
 internal sealed record ExportHistory(Guid Id, ConversionRequest Request, ConversionReport Report)
 {
     public bool RuntimeComparable => RuntimeEvaluator.Supports(Report);
+    public ComfyLoadEvidence? ComfyLoad { get; init; }
 }
 
 internal sealed class LocalWorkspace
@@ -669,6 +759,8 @@ internal sealed class LocalWorkspace
     public string? LastDestination { get; set; }
     public ConversionRequest? Pending { get; set; }
     public OnlineDownloadRequest? PendingDownload { get; set; }
+    public OnlineModelMatch? OnlineMatch { get; set; }
+    public string? ComfyProfile { get; set; }
     public bool NotifyWhenBackground { get; set; }
     public List<SavedRecipe> Recipes { get; set; } = [];
     public List<ExportHistory> History { get; set; } = [];

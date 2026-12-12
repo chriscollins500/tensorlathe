@@ -190,7 +190,10 @@ try {
             Copy-Item -LiteralPath (Join-Path $root 'docs/WINDOWS_PREVIEW.md') -Destination (Join-Path $output 'README.md')
             $compat = Join-Path $output 'compat'
             [void][IO.Directory]::CreateDirectory($compat)
-            Copy-Item -LiteralPath (Join-Path $root 'workers/comfy_architectures.py') -Destination $compat
+            foreach ($helper in 'comfy_architectures.py','gpu_fit.py','paired_native.py','paired_denoisers.py',
+                'paired_extended.py','reference_evaluation.py','qwen_conditioning.py') {
+                Copy-Item -LiteralPath (Join-Path $root "workers/$helper") -Destination $compat
+            }
             & (Join-Path $PSScriptRoot 'Write-PreviewNotices.ps1') -PackageDirectory $output
             $zip = Join-Path $root "artifacts/TensorLathe-$profile-$counter.zip"
             Write-Archive $output $zip

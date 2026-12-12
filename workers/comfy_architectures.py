@@ -284,7 +284,14 @@ def main():
     parser.add_argument("--dependency-overlay", type=Path)
     parser.add_argument("--source", type=Path)
     parser.add_argument("--packing-layout", action="store_true")
+    parser.add_argument("--load", choices=("checkpoint", "diffusion"))
+    parser.add_argument("--load-text", type=Path)
+    parser.add_argument("--load-vae", type=Path)
     args = parser.parse_args()
+    if args.load and (args.source is None or args.packing_layout):
+        parser.error("A load check requires one safetensors file.")
+    if (args.load_text or args.load_vae) and args.load != "diffusion":
+        parser.error("Companion files apply only to the diffusion loader.")
     if args.site_packages:
         sys.path.insert(0, str(args.site_packages.resolve(strict=True)))
     if args.dependency_overlay:
@@ -294,6 +301,10 @@ def main():
     from comfy import options
 
     options.enable_args_parsing()
+    if args.load:
+        from comfyui_version import __version__
+        print(json.dumps(load_model(args, __version__), separators=(",", ":")), flush=True)
+        return
     import comfy.model_detection as detection
     from comfy.quant_ops import QUANT_ALGOS
     from comfy.supported_models import SD20, models
@@ -358,6 +369,32 @@ def main():
                 result["packingLayout"] = "NeedsArchitectureRecipe"
                 result["packingReason"] = str(error)[:240]
     print(json.dumps(result, separators=(",", ":")), flush=True)
+
+
+def load_model(args, version):
+    from comfy import sd, utils
+    import torch
+
+    for path in (args.source, args.load_text, args.load_vae):
+        if path is not None and (path.suffix.lower() != ".safetensors" or not ordinary(path)):
+            raise ValueError("Expected an ordinary local safetensors file.")
+    with torch.inference_mode():
+        if args.load == "checkpoint":
+            model, text, vae, *_ = sd.load_checkpoint_guess_config(str(args.source))
+        else:
+            model = sd.load_diffusion_model(str(args.source))
+            text = vae = None
+            if args.load_text:
+                text = sd.load_clip([str(args.load_text)], clip_type=sd.CLIPType.QWEN_IMAGE)
+            if args.load_vae:
+                state, metadata = utils.load_torch_file(str(args.load_vae), return_metadata=True)
+                vae = sd.VAE(sd=state, metadata=metadata)
+        if model is None:
+            raise ValueError("ComfyUI did not return a model.")
+        if vae is not None:
+            vae.throw_exception_if_invalid()
+        return {"model": type(model.model.model_config).__name__, "comfyVersion": version,
+                "textEncoderLoaded": text is not None, "vaeLoaded": vae is not None}
 
 
 if __name__ == "__main__":

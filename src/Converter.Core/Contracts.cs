@@ -47,8 +47,19 @@ public sealed record GpuFitPlan(GpuFitOptions Workload, IReadOnlyList<GpuFitCand
 public sealed record GpuFitTrial(string Recipe, TargetFormat Target, string? ArtifactSha256, bool? FidelityPassed,
     long? PeakDeviceBytes, double? FirstImageSeconds, double? WarmImageSeconds, long? OffloadedDenoiserBytes,
     string? Adapter, string? RuntimeKey, string? Detail, double? CalibrationScore = null, double? HoldoutScore = null,
-    bool? ReusedReference = null, string? ConditioningSha256 = null, bool? ReusedConditioning = null);
-public sealed record GpuFitSelection(GpuFitOptions Workload, string? SelectedRecipe, IReadOnlyList<GpuFitTrial> Trials);
+    bool? ReusedReference = null, string? ConditioningSha256 = null, bool? ReusedConditioning = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EquivalentMeasuredRecipe { get; init; }
+}
+public sealed record GpuFitSelection(GpuFitOptions Workload, string? SelectedRecipe, IReadOnlyList<GpuFitTrial> Trials)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LowestVramRecipe { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HighestFidelityRecipe { get; init; }
+}
 
 public sealed record TensorSummary(string Name, string Dtype, long[] Shape, long Bytes);
 public sealed record TargetOption(
@@ -84,6 +95,8 @@ public sealed record FidelitySelection(string Protocol, string SelectedRecipe, s
     IReadOnlyList<CandidateSummary> Screening, IReadOnlyList<FidelityTrial> Trials);
 public sealed record CodeRefinementEvidence(string BaselineSha256, string PatchSha256, string CaptureSha256,
     int ChangedTensors, long ChangedCodes);
+public sealed record NativeConversionTimings(double PlanningSeconds, double? SourceHashSeconds,
+    double EncodeAndCheckpointSeconds, double VerifyAndCopyCompanionsSeconds, bool ResumedFromCheckpoint);
 public sealed record ConversionReport(
     string Schema, string EngineVersion, DateTimeOffset CompletedUtc,
     string Source, ArtifactKind Kind, string Architecture, bool Requantized,
@@ -98,7 +111,12 @@ public sealed record ConversionReport(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? FullPrecisionMatmul = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CodeRefinementEvidence? CodeRefinement = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SourceFileProof>? OutputCompanions = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ArtifactFileBytes = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ArtifactFileBytes = null)
+{
+    // Elapsed phases of one native export attempt before publication.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeConversionTimings? NativeTimings { get; init; }
+}
 
 public sealed class ConversionException(string message) : Exception(message);
 

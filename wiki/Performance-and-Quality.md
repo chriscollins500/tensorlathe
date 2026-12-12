@@ -18,9 +18,11 @@ A compact model can save disk space or graphics memory. It can also need differe
 
 The available choices depend on the target. Read the conversion report for the selected recipe and the checks it performed. A small weight error does not establish that every generated image or response will look the same.
 
+For a native export, expand **Conversion timing** in Results to see where time went. The breakdown covers the active conversion attempt. A resumed job shows the work since resume. **Fit my GPU** also records its full benchmark time separately.
+
 ## Measure graphics memory with Fit my GPU
 
-For a supported native model with a configured runtime workload, **Fit my GPU** checks candidate recipes against a floating-point reference and uses the fastest qualifying median warm result inside the measured memory budget. It records first request time, warm runs, sampled graphics-memory use, and fidelity scores. Background processes can contribute to the sampled device reading.
+For a supported native model with a configured runtime workload, **Fit my GPU** applies the graphics-memory budget during execution and checks each candidate against a floating-point reference. It saves the fastest qualifying median warm result and shows which qualifying trials used the least graphics memory or stayed closest to the reference. It can reuse measurements for byte-identical exports in the same format. Background processes can contribute to the sampled device reading.
 
 Choose a representative image size and memory limit. When possible, use matching conditioning and decoder files. A compatible ComfyUI API workflow can supply sampler settings for a single full-denoise text-to-image workload. The app uses fixed prompts for the paired comparison. The **Use less temporary disk space** option retains the leading candidate and the active challenger during comparison. See [Engineering recipes](Engineering-Recipes#native-image-and-video-workloads).
 

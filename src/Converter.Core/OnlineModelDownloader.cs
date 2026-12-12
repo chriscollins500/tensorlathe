@@ -12,6 +12,7 @@ public sealed record OnlineDownloadRequest(string Url, string Destination, strin
 public sealed record ModelAcquisition(string Schema, string Provider, string Source, string Revision, string ModelFile,
     string ModelSha256, long ModelBytes, int Shards, IReadOnlyList<SourceFileProof> Inputs,
     IReadOnlyList<SourceFileProof> Companions);
+public sealed record OnlineModelMatch(string File, string Sha256, long Bytes, string Provider, string Revision);
 
 public static partial class OnlineModelDownloader
 {
@@ -20,6 +21,22 @@ public static partial class OnlineModelDownloader
     private const int BufferSize = 1024 * 1024;
     private const long SafetyMargin = 128L * 1024 * 1024;
     private sealed record Job(string Key);
+
+    public static async Task<OnlineModelMatch> MatchLocalFile(string url, string fileId, string source,
+        CancellationToken token = default, Action<string>? authorizeRead = null)
+    {
+        var (listing, choices) = await OnlineModelCatalog.Resolve(url, token);
+        var choice = choices.SingleOrDefault(item => item.Option.Id == fileId);
+        if (choice is not { Index: null, Weights: [var weight] } || !weight.ExactSize || weight.Sha256 is null)
+            throw new ConversionException("Choose a single online weights file with a publisher SHA-256.");
+        using var input = BinaryInput.Open(source, authorize: authorizeRead);
+        if (input.Paths.Length != 1 || input.Bytes != weight.Bytes)
+            throw new ConversionException("This local file does not have the published model size.");
+        string sha256 = ConversionEngine.HashFile(input.Path, token);
+        if (!sha256.Equals(weight.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new ConversionException("This local file differs from the pinned online model.");
+        return new(input.Path, sha256, input.Bytes, listing.Provider, listing.Revision);
+    }
 
     public static async Task<ModelAcquisition> Run(OnlineDownloadRequest request,
         IProgress<ConversionProgress>? progress = null, CancellationToken token = default)

@@ -110,7 +110,16 @@ try
     v1.MapPost("/inspect", (InspectRequest request, IntegrationOperations api, CancellationToken token) => api.Inspect(request, token)).WithName("inspect");
     v1.MapPost("/plan", (ConversionRequest request, IntegrationOperations api, CancellationToken token) => api.Plan(request, token)).WithName("plan");
     v1.MapPost("/online", (OnlineInspection request, IntegrationOperations api, CancellationToken token) => api.Online(request, token)).WithName("inspectOnline");
+    v1.MapPost("/online/match-local", (OnlineLocalMatchRequest request, IntegrationOperations api, CancellationToken token) =>
+        api.MatchLocalFile(request, token)).WithName("matchOnlineLocalFile")
+        .WithDescription("Verify an approved local model file against a published online file's exact SHA-256 and revision.");
     v1.MapPost("/comfy-models", (CoverageRequest request, IntegrationOperations api, CancellationToken token) => api.Coverage(request, token)).WithName("comfyCoverage");
+    v1.MapPost("/comfy-load", (ComfyLoadRequest request, IntegrationOperations api, CancellationToken token) =>
+        api.ComfyLoad(request, token)).WithName("verifyComfyModelLoad")
+        .WithDescription("Check loading an approved safetensors model with the configured ComfyUI runtime. Use the runtime comparison job to check inference.");
+    v1.MapPost("/comfy-load/export", (ComfyExportLoadRequest request, IntegrationOperations api, CancellationToken token) =>
+        api.ComfyLoadExport(request, token)).WithName("verifyComfyExportLoad")
+        .WithDescription("Check loading a digest-verified export with the configured ComfyUI runtime. Use the runtime comparison job to check inference.");
     v1.MapPost("/jobs/download", (DownloadSubmission request, IntegrationOperations api) => Accepted(api.Download(request))).WithName("downloadModel");
     v1.MapPost("/jobs/merge-shards", (MergeSubmission request, IntegrationOperations api) => Accepted(api.Merge(request))).WithName("mergeShards");
     v1.MapPost("/jobs/refine-convrot", (RefinementSubmission request, IntegrationOperations api) => Accepted(api.Refine(request)))

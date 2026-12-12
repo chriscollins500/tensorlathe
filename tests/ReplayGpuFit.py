@@ -49,10 +49,15 @@ report = {
     "comfyui": "fixture", "torch": "fixture", "dependencies": {}, "references": {},
     "width": int(get("--width")), "height": int(get("--height")), "steps": 8,
     "guidance": 1, "sampler": "euler", "scheduler": "simple", "gates": {}, "workload": "test fixture",
+    "selection": {"calibration": {"score": 0.25}, "holdout": {"score": 0.1 if recipe == "fp16" else 0.3}},
     "gpu_fit": {"protocol": "native-gpu-fit/v1", "baseline_reused": reused, "baseline_sha256": sha(cache), "export": {
         "peak_device_bytes": peak << 30, "cold": {"seconds": warm + 5},
         "median_warm_seconds": warm, "denoiser_offloaded_bytes": 0}},
 }
+if "--candidate-vram-bytes" in args:
+    report["gpu_fit"]["candidate_vram_bytes"] = int(get("--candidate-vram-bytes"))
+    if os.environ.get("MFC_REPLAY_WRONG_BUDGET") == "1":
+        report["gpu_fit"]["candidate_vram_bytes"] += 1
 if os.environ.get("MFC_REPLAY_CONDITIONING") == "1":
     report["conditioning_sha256"] = sha(conditioning)
     report["gpu_fit"]["conditioning"] = {"reused": reused}
@@ -62,7 +67,6 @@ if "--sampling" in args:
     assert applied["steps"] == 50 and applied["guidance"] == 4 and applied["negativePrompt"] == "fixed negative"
     report.update(steps=applied["steps"], guidance=applied["guidance"], sampling_sha256=sha(profile),
                   cases=[{"split":"calibration"}, *[{"split":"holdout"} for _ in range(3)]])
-    report["gpu_fit"]["candidate_vram_bytes"] = int(get("--candidate-vram-bytes"))
     if os.environ.get("MFC_REPLAY_WRONG_SAMPLING") == "1":
         report["sampling_sha256"] = "b" * 64
 with Path(get("--out")).open("x", encoding="utf-8") as stream:
@@ -70,10 +74,25 @@ with Path(get("--out")).open("x", encoding="utf-8") as stream:
 '''
 
 
-def write_weights(path):
+def write_weights(path, exact=False):
     names = ("txtfusion.projector.weight", "first.weight", "blocks.0.attn.wq.weight", "blocks.0.attn.wk.weight")
     rows, columns = 8, 128
-    payload = struct.pack(f"<{rows * columns}f", *(0.1 + (i * 13 % 55) / 31 for i in range(rows * columns)))
+    if exact:
+        row = [127.0, -127.0] * (columns // 2)
+    else:
+        # Set the rotated weights to a known clipping tradeoff, then apply the
+        # self-inverse regular Hadamard used by this 64-column ConvRot layout.
+        group = [127.0, *[31.84] * 63]
+        for stride in (1, 4, 16):
+            for start in range(0, len(group), 4 * stride):
+                for index in range(start, start + stride):
+                    indices = [index + n * stride for n in range(4)]
+                    values = [group[position] for position in indices]
+                    half = sum(values) * 0.5
+                    for position, value in zip(indices, reversed(values)):
+                        group[position] = half - value
+        row = group * (columns // len(group))
+    payload = struct.pack(f"<{rows * columns}f", *(row * rows))
     header = json.dumps({name: {"dtype": "F32", "shape": [rows, columns],
                                "data_offsets": [i * len(payload), (i + 1) * len(payload)]}
                          for i, name in enumerate(names)}).encode()
@@ -103,9 +122,9 @@ def main():
     env = os.environ | {"MFC_EVALUATION_PROFILE": str(profile), "MFC_WORKER_DIRECTORY": str(workers)}
     cli = args.cli.resolve(strict=True)
 
-    def command(action, folder, budget, keep=False):
+    def command(action, folder, budget, keep=False, source_path=source):
         settings = ["--vram-gib", str(budget), "--workload", "768x1024", "--device", "cpu"]
-        return [str(cli), action, str(source), str(folder), *settings, *(["--keep-candidates"] if keep else [])]
+        return [str(cli), action, str(source_path), str(folder), *settings, *(["--keep-candidates"] if keep else [])]
 
     def invoke(action, folder, budget, success=True, keep=False):
         result = subprocess.run(command(action, folder, budget, keep),
@@ -122,6 +141,8 @@ def main():
     assert plan["stagingBytes"] < invoke("plan", winner, 12, keep=True)["stagingBytes"]
     result = invoke("run", winner, 12)
     assert result["runtimeVerified"] and result["gpuFit"]["selectedRecipe"] == "int8-tuned", result
+    assert result["runtimeEvidence"]["gpu_fit"]["candidate_vram_bytes"] == 12 << 30
+    assert result["gpuFit"]["lowestVramRecipe"] == result["gpuFit"]["highestFidelityRecipe"] == "fp16"
     assert result["artifactSha256"] == hashlib.sha256((winner / result["artifactFile"]).read_bytes()).hexdigest()
     assert not winner.with_name("." + winner.name + ".partial").exists()
     trace = (root / ".chosen.partial-trace.tsv").read_text(encoding="utf-8").splitlines()
@@ -169,6 +190,53 @@ def main():
     mismatch = json.loads((root / ".wrong-workload.partial/gpu-fit-results.json").read_text(encoding="utf-8"))
     assert all("sampling profile" in row["detail"] for row in mismatch["trials"])
     print("PASS configured workload, full holdouts, selected recipes, and rejection of mismatched sampling evidence")
+
+    bad_budget = root / "wrong-budget"
+    result = subprocess.run(command("run", bad_budget, 12), env=env | {"MFC_REPLAY_WRONG_BUDGET": "1"},
+                            capture_output=True, text=True, encoding="utf-8", timeout=90)
+    assert result.returncode != 0 and "No measured recipe fit" in result.stderr and not bad_budget.exists()
+    mismatch = json.loads((root / ".wrong-budget.partial/gpu-fit-results.json").read_text(encoding="utf-8"))
+    assert all("requested memory budget" in row["detail"] for row in mismatch["trials"])
+    print("PASS default workloads apply their VRAM limit and reject measurements made with a different limit")
+
+    exact_source = root / "exact.safetensors"
+    write_weights(exact_source, exact=True)
+    exact = root / "equivalent-runs"
+    equivalent_settings = ["--fit-recipe", "int8-tuned", "--fit-recipe", "int8-quick"]
+    result = subprocess.run(command("run", exact, 12, source_path=exact_source) + equivalent_settings,
+                            env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
+    assert result.returncode == 0, result.stderr
+    evidence = json.loads(result.stdout)["gpuFit"]
+    measured, equivalent = evidence["trials"]
+    assert evidence["selectedRecipe"] == equivalent["equivalentMeasuredRecipe"] == measured["recipe"] == "int8-tuned"
+    assert equivalent["artifactSha256"] == measured["artifactSha256"]
+    assert equivalent["warmImageSeconds"] is None and equivalent["peakDeviceBytes"] is None
+    trace = (root / ".equivalent-runs.partial-trace.tsv").read_text(encoding="utf-8").splitlines()
+    assert len(trace) == 1 and not (root / ".equivalent-runs.partial").exists()
+
+    exact_rejected = root / "equivalent-no-fit"
+    stage = root / ".equivalent-no-fit.partial"
+    for action in ("run", "resume"):
+        result = subprocess.run(command(action, exact_rejected, 8, source_path=exact_source) + equivalent_settings,
+                                env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
+        assert result.returncode != 0 and "No measured recipe fit" in result.stderr
+        evidence = json.loads((stage / "gpu-fit-results.json").read_text(encoding="utf-8"))
+        assert evidence["selectedRecipe"] is None and evidence["trials"][1]["equivalentMeasuredRecipe"] == "int8-tuned"
+        assert not list(stage.glob("*/model.safetensors"))
+    trace = (root / ".equivalent-no-fit.partial-trace.tsv").read_text(encoding="utf-8").splitlines()
+    assert len(trace) == 1 and not exact_rejected.exists()
+    progress = stage / "gpu-fit-progress.json"
+    original = progress.read_bytes()
+    changed = json.loads(original)
+    changed["trials"][1]["equivalentMeasuredRecipe"] = "bf16"
+    progress.write_text(json.dumps(changed), encoding="utf-8")
+    result = subprocess.run(command("resume", exact_rejected, 8, source_path=exact_source) + equivalent_settings,
+                            env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
+    assert result.returncode != 0 and "saved GPU measurements do not match" in result.stderr
+    assert not exact_rejected.exists() and len((root / ".equivalent-no-fit.partial-trace.tsv").read_text(
+        encoding="utf-8").splitlines()) == 1
+    progress.write_bytes(original)
+    print("PASS exact same-format candidates share one measured runtime and survive low-disk resume")
 
     if args.previous_cli is not None:
         legacy = root / "previous-version"

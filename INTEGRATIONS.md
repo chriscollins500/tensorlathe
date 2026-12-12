@@ -32,10 +32,12 @@ The authenticated OpenAPI document is served at `/openapi/v1.json`.
 | GET | `/v1/health` | Host readiness |
 | GET | `/v1/capabilities` | Device, storage and worker availability |
 | GET | `/v1/models` | List approved roots or browse a directory using `directory`, `offset` and `limit` |
-| POST | `/v1/inspect` | Inspect a source and return a page of tensors and its target options |
+| POST | `/v1/inspect` | Inspect a source and return tensors, target options, and destination app guidance |
 | POST | `/v1/plan` | Preview an exact-target, file-size or GPU Fit conversion |
 | POST | `/v1/online` | Resolve a public Hugging Face or Civitai link to a revision and available files |
+| POST | `/v1/online/match-local` | Match an approved local file to the pinned publisher size and SHA-256 |
 | POST | `/v1/comfy-models` | Read the configured native ComfyUI denoiser registry or check a local source layout |
+| POST | `/v1/comfy-load`, `/v1/comfy-load/export` | Open verified safetensors through the configured local ComfyUI loader and report missing companions |
 | POST | `/v1/jobs/convert` | Submit a conversion |
 | POST | `/v1/jobs/download` | Download a pinned model and merge indexed safetensors shards |
 | POST | `/v1/jobs/merge-shards` | Merge an approved local index and its weights into one safetensors file |
@@ -70,7 +72,7 @@ Job submissions return HTTP 202 and a location for polling. Reuse the same reque
 
 Language-model jobs use the same request. Use the target values returned by inspection, such as `Q4_K_M`, or set `target` to `Auto` with `maximumBytes` for a GGUF file-size limit. To provide representative calibration text, set `languageCalibration` to an absolute file path under an approved read root. Transformers output companions are listed and verified alongside the weight file.
 
-An exact `target` corresponds to Manual mode. To benchmark recipes, set `target` to `Auto` and supply `gpuFit`. Both the REST and MCP planning and conversion tools accept this request. `maximumVramBytes` is the measured device memory ceiling. Width and height default to 1024 and can range from 256 to 2048 in multiples of 32. `lowDisk` defaults to true and keeps at most the leading candidate and the active challenger. Set it to false to keep all candidate files during the comparison. The plan returns a staging bound in `stagingBytes`. Successful results include the trials, fidelity scores and selected recipe in `gpuFit`.
+An exact `target` corresponds to Manual mode. To benchmark recipes, set `target` to `Auto` and supply `gpuFit`. Both the REST and MCP planning and conversion tools accept this request. `maximumVramBytes` is applied to default and custom workloads and checked against measured peak device use. Width and height default to 1024 and can range from 256 to 2048 in multiples of 32. `lowDisk` defaults to true and keeps at most the leading candidate and the active challenger. Set it to false to keep all candidate files during the comparison. The plan returns a staging bound in `stagingBytes`. Successful results include trial evidence, the fastest qualifying recipe, and the measured `lowestVramRecipe` and `highestFidelityRecipe`. When another trial emits the same bytes in the same target, `equivalentMeasuredRecipe` points to the measured trial.
 
 Set `gpuFit.sampling` to enable full-workload comparison. Supply `steps`, `guidance`, `sampler`, `scheduler`, `auraFlowShift` for Qwen or Z-Image, and `negativePrompt` as needed. Unspecified sampling fields use the configured model presets. The worker measures three holdouts plus the first request and records the sampling profile digest and the candidate memory budget. Set `gpuFit.trialRecipes` to select named challengers, such as `int8-tuned`, `int8-adaptive`, or `w6a8-tuned`. A recipe must be available for the source and conversion backend.
 
@@ -90,6 +92,8 @@ For a manual `Int8ConvRot` export, pass `"fullPrecisionMatmul": ["*"]` for all p
 ~~~
 
 Post `{"url":"https://huggingface.co/org/model/tree/main"}` to `/v1/online`. Submit the returned pinned URL and selected file ID under `request.url` and `request.fileId` to `/v1/jobs/download`, with `request.destination` inside the configured write root. Submit local merges with `source` and `destination`. The same job endpoints report progress, pause, and resume.
+
+To reuse a copy already on disk, send the pinned `url`, exact `fileId`, and approved `source` to `/v1/online/match-local`. Then send `source` and the returned digest as `expectedSha256` to `/v1/comfy-load`, or send an `export` folder to `/v1/comfy-load/export`. The loader checks do not run generation. The corresponding MCP tools are `model_converter_online_match_local`, `model_converter_comfy_load`, and `model_converter_comfy_load_export`, each with a `request` object.
 
 ## MCP
 

@@ -20,6 +20,7 @@ Use `http://127.0.0.1:8765` or the emitted loopback address with `--port 0`. Con
 | GET | `/v1/health`, `/v1/capabilities`, `/v1/models` | Check readiness, capabilities, and approved model folders. |
 | POST | `/v1/inspect`, `/v1/plan` | Read available formats and preview a conversion. |
 | POST | `/v1/online`, `/v1/comfy-models` | Resolve a public provider link or consult a configured ComfyUI registry. |
+| POST | `/v1/online/match-local`, `/v1/comfy-load`, `/v1/comfy-load/export` | Verify a local copy against its pinned provider digest or check a native ComfyUI load. |
 | POST | `/v1/jobs/convert`, `/v1/jobs/download`, `/v1/jobs/merge-shards` | Submit conversion, download, or local merge jobs. |
 | POST | `/v1/jobs/verify`, `/v1/jobs/compare-runtime`, `/v1/jobs/import-legacy`, `/v1/jobs/refine-convrot` | Submit verification, runtime comparison, optional import, or refinement jobs. |
 | GET | `/v1/jobs`, `/v1/jobs/{id}` | Read job summaries, progress, and results. |
