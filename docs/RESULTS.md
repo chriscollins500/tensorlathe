@@ -14,3 +14,7 @@ The 0.16 engineering build was exercised on Windows 11 x64 with an NVIDIA RTX 30
 | SmolLM2-135M-Instruct EXL2 Deep | With 24 held-out prompts and 345 token positions, token agreement with the original rose from 61.7% to 88.1%. Mean teacher-forced KL fell from 0.5393 to 0.0589 and the weight files were 1.2% smaller. Peak adapter memory above idle rose from 176 to 201 MiB in the repeat. |
 
 The ONNX vision weights matched the FP16 baseline byte for byte. The benchmark uses fixed inputs, a common evaluator, isolated processes, and the same machine for the source and export. The repeated run measures adapter-wide memory, which includes desktop activity. These are fixture results for the measured models and runtime. AMD, Intel, integrated GPU and multi-GPU performance still require physical-device validation.
+
+## Experimental cached ONNX decoder
+
+One Qwen3-VL ONNX graph handled both prompt prefill and incremental decoding. A deterministic tiny FP32 model matched the top token from uncached PyTorch in 20 text, image and video checks, with maximum absolute logit error of `8.94e-8`. One nearly tied FP16 video prediction changed its top token relative to PyTorch. Cached ONNX and empty-cache ONNX agreed at that point. The public ONNX exporter uses its existing graph. The pilot still needs trained-weight fidelity, speed and VRAM evaluation. [Reproduction test](../tests/Check-TinyQwenOnnxCache.py)
