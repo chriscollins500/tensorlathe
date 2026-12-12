@@ -11,12 +11,12 @@ $nuget = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $root
 
 # Pin this review to the dependency graph actually published in the preview.
 $reviewed = @{
-    'Microsoft.AspNetCore.OpenApi/10.0.15' = @('THIRD-PARTY-NOTICES.TXT')
+    'Microsoft.AspNetCore.OpenApi/10.0.16' = @('THIRD-PARTY-NOTICES.TXT')
     'Microsoft.DotNet.PlatformAbstractions/3.1.6' = @('LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT')
     'Microsoft.Extensions.AI.Abstractions/10.11.0' = @()
     'Microsoft.Extensions.DependencyModel/9.0.9' = @('LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT')
     'Microsoft.OpenApi/2.13.0' = @()
-    'Microsoft.Web.WebView2/1.0.3485.44' = @('LICENSE.txt', 'NOTICE.txt')
+    'Microsoft.Web.WebView2/1.0.4370.26' = @('LICENSE.txt', 'NOTICE.txt')
     'ModelContextProtocol/2.4.1' = @()
     'ModelContextProtocol.AspNetCore/2.4.1' = @()
     'ModelContextProtocol.Core/2.4.1' = @()
@@ -24,9 +24,9 @@ $reviewed = @{
     'Silk.NET.Vulkan/2.23.0' = @()
 }
 $sdkReferences = @(
-    'Microsoft.Web.WebView2.Core/1.0.3485.44'
-    'Microsoft.Web.WebView2.WinForms/1.0.3485.44'
-    'Microsoft.Web.WebView2.Wpf/1.0.3485.44'
+    'Microsoft.Web.WebView2.Core/1.0.4370.26'
+    'Microsoft.Web.WebView2.WinForms/1.0.4370.26'
+    'Microsoft.Web.WebView2.Wpf/1.0.4370.26'
 )
 $dependencies = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach ($manifest in 'ModelFormatConverter.deps.json', 'cli/ModelFormatConverter.Cli.deps.json', 'server/ModelFormatConverter.Server.deps.json') {
