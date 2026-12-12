@@ -49,7 +49,9 @@ public static partial class ComfyCoverage
 
         LoadResult? result = null;
         const long gib = 1L << 30;
-        long memory = Math.Clamp(input.Bytes + 14 * gib, 8 * gib, 54 * gib);
+        // The stock checkpoint loader can expand FP16 weights and initialize
+        // its model, encoders and VAE before releasing the source tensors.
+        long memory = Math.Clamp(2 * input.Bytes + 22 * gib, 12 * gib, 56 * gib);
         await ModelWorkers.Run(Script, arguments, directory, "inspect", memory, TimeSpan.FromMinutes(5), output =>
         {
             if (output.StartsWith('{') && output.Length <= 16_384)

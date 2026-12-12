@@ -30,3 +30,7 @@ On the RTX 3090, ComfyUI 0.47.3 rendered three paired prompts at 1024 × 1024 wi
 | INT8 ConvRot, 16 GiB | 154.9 s | 15.47 GiB | Midpoint limit exceeded |
 
 Worst midpoint error was 27.12% against a 20% limit for both caps. Final-latent and decoded-image errors were 24.30% and 16.83%, within their 30% limits. The lower cap preserved the scores with more offload and a longer render. Neither tested candidate qualified as an automatic fidelity recommendation for this workload.
+
+## SDXL Hugging Face handoff
+
+The packaged Windows CLI matched an existing SDXL Base checkpoint against the published SHA-256 at Hugging Face revision `462165984030d82259a11f4367a4eed129e94a7b`. ComfyUI 0.47.3 loaded the same file through its native checkpoint loader, including the embedded text encoders and VAE. The check used the configured base Python interpreter with the existing Windows virtual environment's packages. [Pinned SDXL file](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/462165984030d82259a11f4367a4eed129e94a7b/sd_xl_base_1.0.safetensors)
