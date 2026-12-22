@@ -4,10 +4,10 @@ import argparse
 import json
 import math
 import os
-from pathlib import Path
 import stat
 import struct
 import sys
+from pathlib import Path
 from unittest.mock import patch
 
 os.environ.pop("SSLKEYLOGFILE", None)
@@ -306,10 +306,10 @@ def main():
         print(json.dumps(load_model(args, __version__), separators=(",", ":")), flush=True)
         return
     import comfy.model_detection as detection
+    import torch
     from comfy.quant_ops import QUANT_ALGOS
     from comfy.supported_models import SD20, models
     from comfyui_version import __version__
-    import torch
 
     if args.source is None:
         registry = [{"name": model.__name__, "supportedDtypes": [str(t).removeprefix("torch.") for t in model.supported_inference_dtypes]}
@@ -372,8 +372,8 @@ def main():
 
 
 def load_model(args, version):
-    from comfy import sd, utils
     import torch
+    from comfy import sd, utils
 
     for path in (args.source, args.load_text, args.load_vae):
         if path is not None and (path.suffix.lower() != ".safetensors" or not ordinary(path)):

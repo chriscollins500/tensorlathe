@@ -5,6 +5,8 @@ namespace ModelFormatConverter;
 
 internal static class LanguageAssets
 {
+    private static readonly string[] MultimodalKeys = ["vision_config", "audio_config", "video_config"];
+
     internal const string ProjectorName = "mmproj.gguf";
     internal static readonly string[] CompanionNames =
     [
@@ -62,7 +64,7 @@ internal static class LanguageAssets
             packing = quantization.TryGetProperty("quant_method", out var method) && method.ValueKind == JsonValueKind.String &&
                 SafeIdentifier(method.GetString()) ? method.GetString() : "unknown";
         bool multimodal = !(root.TryGetProperty("language_model_only", out var textOnly) && textOnly.ValueKind == JsonValueKind.True) &&
-            new[] { "vision_config", "audio_config", "video_config" }.Any(name =>
+            MultimodalKeys.Any(name =>
                 root.TryGetProperty(name, out var component) && component.ValueKind == JsonValueKind.Object);
         return architecture is null ? null : new(modelType.GetString()!, architecture, packing, multimodal);
     }

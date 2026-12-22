@@ -2,8 +2,8 @@
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workers"))
 from paired_native import comfy_runtime
@@ -39,7 +39,8 @@ def main():
     if not separator:
         raise ValueError("The pilot projection does not use the Qwen encoder name mapping.")
     with safe_open(args.source, framework="pt", device="cpu") as original:
-        tensors = {name: original.get_tensor(name) for name in original.keys()}
+        names = original.keys()
+        tensors = {name: original.get_tensor(name) for name in names}
         metadata = original.metadata()
     if list(tensors[relative + ".weight"].shape) != pilot["weight_shape"]:
         raise ValueError("The encoder projection has changed shape.")

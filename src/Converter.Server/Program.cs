@@ -47,13 +47,14 @@ try
     {
         options.Listen(IPAddress.Loopback, settings.Port, listener => listener.Protocols = HttpProtocols.Http1);
         options.AddServerHeader = false;
-        options.Limits.MaxRequestBodySize = 256 * 1024;
+        options.Limits.MaxRequestBodySize = IntegrationOperations.MaxRequestBodyBytes;
         options.Limits.MaxRequestHeadersTotalSize = 16 * 1024;
         options.Limits.MaxConcurrentConnections = 32;
     });
     AddServices(web.Services, scope);
     web.Services.ConfigureHttpJsonOptions(options =>
     {
+        options.SerializerOptions.Converters.Add(new TargetFormatJsonConverter());
         options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
         options.SerializerOptions.MaxDepth = 24;
     });
@@ -108,7 +109,11 @@ try
     v1.MapGet("/models", (IntegrationOperations api, CancellationToken token, string? directory = null, int offset = 0, int limit = 40) =>
         api.Browse(directory, offset, limit, token)).WithName("browseModels");
     v1.MapPost("/inspect", (InspectRequest request, IntegrationOperations api, CancellationToken token) => api.Inspect(request, token)).WithName("inspect");
-    v1.MapPost("/plan", (ConversionRequest request, IntegrationOperations api, CancellationToken token) => api.Plan(request, token)).WithName("plan");
+    v1.MapPost("/plan", (ConversionRequest request, IntegrationOperations api, CancellationToken token) => api.Plan(request, token))
+        .WithName("plan").WithDescription("Plan without writing an export. " + IntegrationOperations.ConversionOptions);
+    v1.MapPost("/tiny-vae/plan", (TinyVaePairRequest request, IntegrationOperations api, CancellationToken token) =>
+        api.PlanTinyVae(request, token)).WithName("planTinyVae")
+        .WithDescription("Preview a mixed FP16/BF16 tiny VAE pair without writing files. " + IntegrationOperations.PairDescription);
     v1.MapPost("/online", (OnlineInspection request, IntegrationOperations api, CancellationToken token) => api.Online(request, token)).WithName("inspectOnline");
     v1.MapPost("/online/match-local", (OnlineLocalMatchRequest request, IntegrationOperations api, CancellationToken token) =>
         api.MatchLocalFile(request, token)).WithName("matchOnlineLocalFile")
@@ -123,9 +128,14 @@ try
     v1.MapPost("/jobs/download", (DownloadSubmission request, IntegrationOperations api) => Accepted(api.Download(request))).WithName("downloadModel");
     v1.MapPost("/jobs/merge-shards", (MergeSubmission request, IntegrationOperations api) => Accepted(api.Merge(request))).WithName("mergeShards");
     v1.MapPost("/jobs/refine-convrot", (RefinementSubmission request, IntegrationOperations api) => Accepted(api.Refine(request)))
-        .WithName("refineConvRot");
+        .Produces<JobView>(202).WithName("refineConvRot").WithDescription(IntegrationOperations.RefinementDescription);
     v1.MapPost("/jobs/convert", (ConvertSubmission request, IntegrationOperations api) => Accepted(api.Convert(request)))
-        .Produces<JobView>(202).WithName("convert");
+        .Produces<JobView>(202).WithName("convert").WithDescription("Queue a new export. " + IntegrationOperations.ConversionOptions);
+    v1.MapPost("/jobs/tiny-vae", (TinyVaeSubmission submission, IntegrationOperations api) => Accepted(api.ConvertTinyVae(submission)))
+        .Produces<JobView>(202).WithName("convertTinyVae")
+        .WithDescription("Queue a mixed FP16/BF16 tiny VAE pair. " + IntegrationOperations.PairDescription);
+    v1.MapPost("/jobs/verify-tiny-vae", (VerificationSubmission submission, IntegrationOperations api) => Accepted(api.VerifyTinyVae(submission)))
+        .Produces<JobView>(202).WithName("verifyTinyVae").WithDescription(IntegrationOperations.PairVerification);
     v1.MapPost("/jobs/verify", (VerificationSubmission request, IntegrationOperations api) => Accepted(api.Verify(request)))
         .Produces<JobView>(202).WithName("verify");
     v1.MapPost("/jobs/compare-runtime", (RuntimeSubmission request, IntegrationOperations api) => Accepted(api.Compare(request)))

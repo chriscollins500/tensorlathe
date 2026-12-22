@@ -71,7 +71,7 @@ function Assert-SamePePayload([string] $Original, [string] $Signed, [string] $Na
     $after = [IO.File]::ReadAllBytes($Signed)
     $unsigned = Assert-UnsignedImage $before $Name
     $signedLocation = Get-PeSignatureLocation $after $Name
-    Assert-SingleAppendedCertificate $after $signedLocation $Name
+    Assert-SingleAppendedCertificate -Bytes $after -Location $signedLocation -Name $Name
     if ($signedLocation.Directory -ne $unsigned.Directory -or $signedLocation.Checksum -ne $unsigned.Checksum -or
         $signedLocation.Offset -ne (($before.Length + 7) -band -8)) {
         throw "Signing changed the PE layout: $Name"

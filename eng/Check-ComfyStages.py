@@ -2,12 +2,20 @@
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workers"))
-from paired_native import CASES, GATES, PRESETS, comfy_runtime, mapped_weights, prepare_sampler, release
 from paired_denoisers import native_model
+from paired_native import (
+    CASES,
+    GATES,
+    PRESETS,
+    comfy_runtime,
+    mapped_weights,
+    prepare_sampler,
+    release,
+)
 from reference_evaluation import difference, fingerprint
 
 
@@ -55,8 +63,11 @@ def split_samples(args, path, modules, conditioning):
 
 
 def cascade_samples(path_c, path_b, modules, conditioning):
-    management, sample, sd, torch, _ = modules
-    from comfy_extras.nodes_stable_cascade import StableCascade_EmptyLatentImage, StableCascade_StageB_Conditioning
+    management, sample, sd, _torch, _ = modules
+    from comfy_extras.nodes_stable_cascade import (
+        StableCascade_EmptyLatentImage,
+        StableCascade_StageB_Conditioning,
+    )
 
     def load_stage(path, expected):
         model = sd.load_diffusion_model(str(path))

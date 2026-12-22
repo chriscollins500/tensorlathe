@@ -70,7 +70,7 @@ try {
         $msiFile = (Resolve-Path -LiteralPath $Msi).ProviderPath
         Assert-TrustedSignature $msiFile $msiName $Publisher
         Assert-SamePePayload $original.FullName $candidate $name
-        Confirm-SetupPayload $candidate $msiFile $ProductVersion
+        Confirm-SetupPayload -SetupPath $candidate -MsiPath $msiFile -Version $ProductVersion
     }
     [IO.File]::Move($candidate, $destination)
 } finally {

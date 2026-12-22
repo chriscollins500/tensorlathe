@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ModelFormatConverter;
 
@@ -9,12 +10,13 @@ internal static class FidelityOptimizer
     private const string FidelityJournalVersion = "0.6.0";
     private const int ScreenLimit = 8;
     private const int ChallengerLimit = 2;
-    private sealed record Recipe(string Id, TargetFormat Target, SearchDepth Depth);
+    private sealed record Recipe(string Id, TargetFormat Target, SearchDepth Depth,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OriginalScales = false);
     private sealed record Journal(string Key, SourceFileProof[] Sources, Recipe[] Recipes);
     private sealed record FitProgress(string Key, GpuFitTrial[] Trials);
 
     internal static ConversionReport Run(ConversionRequest request, bool resume,
-        IProgress<ConversionProgress>? progress, CancellationToken token, Action<string>? authorizeRead)
+        IProgress<ConversionProgress>? progress, Action<string>? authorizeRead, CancellationToken token)
     {
         long started = Stopwatch.GetTimestamp();
         string stage = ConversionEngine.StageDirectory(request.Destination);
@@ -34,7 +36,7 @@ internal static class FidelityOptimizer
         using var evaluationBase = request.EvaluationBase is null ? null :
             BinaryInput.Open(request.EvaluationBase, authorize: authorizeRead);
         var baseProof = evaluationBase is null ? [] : ConversionEngine.HashSources(evaluationBase, null, token);
-        var plan = ConversionEngine.Plan(request with { Depth = SearchDepth.Quick }, token, authorizeRead);
+        var plan = ConversionEngine.Plan(request with { Depth = SearchDepth.Quick }, token: token, authorizeRead: authorizeRead);
         var fit = plan.GpuFit;
         if (!existing && fit is not null && plan.AvailableBytes < plan.StagingBytes)
             throw new ConversionException("The export drive needs room to stage the GPU benchmark candidates. Choose a destination with more space.");
@@ -47,8 +49,8 @@ internal static class FidelityOptimizer
             fit.Workload.Sampling is null && fit.Workload.MaximumVramBytes < long.MaxValue
                 ? ConversionEngine.Version + "/fit-budget-v2" : ConversionEngine.Version;
         string? profileStamp = EvaluationProfile.Load()?.Stamp();
-        string key = ConversionEngine.HashText(JsonSerializer.Serialize(
-            new { Protocol, Version = version, request, baseProof, recipes, Profile = profileStamp }, ConverterJson.Options));
+        bool refitRows = true;
+        string key = JournalKey(recipes, refitRows);
         string journalPath = Path.Combine(stage, "fidelity.json");
         ConversionEngine.RejectLink(journalPath);
         if (existing)
@@ -57,6 +59,17 @@ internal static class FidelityOptimizer
                 throw new ConversionException("This partial export belongs to a different conversion mode.");
             using var document = BinaryInput.ReadSmallJson(journalPath);
             var journal = document.Deserialize<Journal>(ConverterJson.Options);
+            if (journal is not null && journal.Key != key)
+            {
+                var oldRecipes = fit is null ? FidelityRecipes(plan.Target.Format, shortlist, adaptive: false) : recipes;
+                string oldKey = JournalKey(oldRecipes, refit: false);
+                if (journal.Key == oldKey && journal.Recipes.SequenceEqual(oldRecipes))
+                {
+                    recipes = oldRecipes;
+                    key = oldKey;
+                    refitRows = false;
+                }
+            }
             if (journal is null || journal.Key != key || !journal.Sources.SequenceEqual(sourceProof) ||
                 !journal.Recipes.SequenceEqual(recipes))
                 throw new ConversionException(fit is null
@@ -67,7 +80,7 @@ internal static class FidelityOptimizer
         else
         {
             Directory.CreateDirectory(stage);
-            ConversionEngine.WriteJson(journalPath, new Journal(key, sourceProof, recipes.ToArray()));
+            ConversionEngine.WriteJson(journalPath, new Journal(key, sourceProof, recipes.ToArray()), token);
         }
 
         string fitProgressPath = Path.Combine(stage, "gpu-fit-progress.json");
@@ -94,7 +107,7 @@ internal static class FidelityOptimizer
             {
                 var recipe = recipes.Single(r => r.Id == keptRecipe);
                 string folder = Path.Combine(stage, keptRecipe);
-                var retained = RestoreRecipe(ConversionEngine.Verify(folder, token, TrialRead(folder)), recipe);
+                var retained = RestoreRecipe(ConversionEngine.Verify(folder, token: token, authorizeRead: TrialRead(folder)), recipe);
                 var trial = fitTrials.Single(t => t.Recipe == keptRecipe);
                 if (!MatchesRecipe(retained, recipe, null) || GpuFit.Trial(keptRecipe, recipe.Target, retained) != trial)
                     throw new ConversionException("The retained GPU winner does not match its saved measurement.");
@@ -128,13 +141,24 @@ internal static class FidelityOptimizer
                     ? RuntimeEvaluator.PrepareFluxCalibration(source.Path, stage, progress, token).GetAwaiter().GetResult()
                     : null;
                 report = Directory.Exists(candidate.Destination)
-                    ? ConversionEngine.Verify(candidate.Destination, token, trialRead)
-                    : ConversionEngine.RunRecipe(candidate, ConversionEngine.HasPartial(candidate.Destination), progress, token,
-                        authorizeRead, calibration, pinnedSource);
+                    ? ConversionEngine.Verify(candidate.Destination, token: token, authorizeRead: trialRead)
+                    : ConversionEngine.RunRecipe(candidate, ConversionEngine.HasPartial(candidate.Destination), progress, token: token,
+                        authorizeRead: authorizeRead, calibration: calibration, pinnedSource: pinnedSource, enableRowScaleRefit: refitRows && !recipe.OriginalScales);
                 report = RestoreRecipe(report, recipe);
                 if (!MatchesRecipe(report, recipe, calibration))
                     throw new ConversionException("A staged artifact does not match its candidate recipe and source.");
                 verifiedCandidate = true;
+                if (fit is null && trials.FirstOrDefault(trial => trial.Target == recipe.Target &&
+                        trial.ArtifactSha256 == report.ArtifactSha256 && trial.CalibrationScore is not null &&
+                        trial.HoldoutScore is not null &&
+                        (reports[trial.Recipe].OutputCompanions ?? []).SequenceEqual(report.OutputCompanions ?? [])) is { } identical &&
+                    profileStamp == EvaluationProfile.Load()?.Stamp())
+                {
+                    reports.Add(recipe.Id, report);
+                    trials.Add(new(recipe.Id, recipe.Target, report.ArtifactSha256, null, null, null,
+                        $"Identical export already measured by {identical.Recipe}."));
+                    continue;
+                }
                 var equivalent = fit is null ? null : GpuFit.EquivalentTrial(recipe.Id, report, fitTrials);
                 if (equivalent is not null && profileStamp != EvaluationProfile.Load()?.Stamp())
                     equivalent = null;
@@ -142,11 +166,11 @@ internal static class FidelityOptimizer
                 {
                     if (fit is not null && RuntimeEvaluator.SupportsGpuFit(report.Architecture, report.Kind))
                         report = RuntimeEvaluator.RunFitCandidate(candidate.Destination, report, fit.Workload, baselineCache,
-                            progress, token, trialRead).GetAwaiter().GetResult();
+                            progress, token: token, authorizeRead: trialRead).GetAwaiter().GetResult();
                     else if (fit is null && RuntimeEvaluator.Supports(report))
                         report = RuntimeEvaluator.Run(candidate.Destination, request.EvaluationBase,
                             request.Device == DevicePreference.Vulkan ? DevicePreference.Auto : request.Device,
-                            progress, token, trialRead, selection: true).GetAwaiter().GetResult();
+                            progress, token: token, authorizeRead: trialRead, selection: true).GetAwaiter().GetResult();
                 }
                 reports.Add(recipe.Id, report);
                 if (fit is not null) fitTrials.Add(equivalent ?? GpuFit.Trial(recipe.Id, recipe.Target, report));
@@ -174,7 +198,7 @@ internal static class FidelityOptimizer
                 if (ConversionEngine.HasPartial(candidate.Destination))
                     throw new ConversionException($"The candidate {recipe.Id} has an unfinished export. Resume this job to continue.");
                 string? nextWinner = GpuFit.Choose(fit.Workload, fitTrials).SelectedRecipe;
-                ConversionEngine.WriteJson(fitProgressPath, new FitProgress(key, fitTrials.ToArray()));
+                ConversionEngine.WriteJson(fitProgressPath, new FitProgress(key, fitTrials.ToArray()), CancellationToken.None);
                 if (lowDisk)
                 {
                     if (nextWinner != keptRecipe && keptRecipe is not null) Discard(keptRecipe);
@@ -198,7 +222,7 @@ internal static class FidelityOptimizer
         {
             var results = Path.Combine(stage, "gpu-fit-results.json");
             ConversionEngine.RejectLink(results);
-            ConversionEngine.WriteJson(results, new GpuFitSelection(fit.Workload, null, fitTrials));
+            ConversionEngine.WriteJson(results, new GpuFitSelection(fit.Workload, null, fitTrials), token);
             gpuSelection = GpuFit.Choose(fit.Workload, fitTrials);
             selectedRecipe = gpuSelection.SelectedRecipe ?? throw new ConversionException(
                 $"No measured recipe fit the GPU memory budget and passed fidelity. Benchmark results are in {results}.");
@@ -212,11 +236,11 @@ internal static class FidelityOptimizer
         token.ThrowIfCancellationRequested();
         // Keep each raw candidate report intact until the publish step can complete.
         // A resumed publish can re-evaluate the same candidate bytes.
-        ConversionEngine.WriteJson(Path.Combine(winningDirectory, "report.json"), finalReport);
+        ConversionEngine.WriteJson(Path.Combine(winningDirectory, "report.json"), finalReport, token);
         try { Directory.Move(winningDirectory, request.Destination); }
         catch
         {
-            ConversionEngine.WriteJson(Path.Combine(winningDirectory, "report.json"), winningReport);
+            ConversionEngine.WriteJson(Path.Combine(winningDirectory, "report.json"), winningReport, CancellationToken.None);
             throw;
         }
         try { CleanStage(stage, recipes, source.Sidecars); }
@@ -226,6 +250,15 @@ internal static class FidelityOptimizer
         }
         progress?.Report(new ConversionProgress("Complete", null, finalReport.OutputBytes, finalReport.OutputBytes, decision, 1));
         return finalReport;
+
+        string JournalKey(List<Recipe> recipes, bool refit)
+        {
+            string policy = refit && recipes.Any(recipe => !recipe.OriginalScales &&
+                    Quantization.UsesRowScaleRefit(recipe.Target, recipe.Depth))
+                ? version + "/integer-row-scale-refit-v1" : version;
+            return ConversionEngine.HashText(JsonSerializer.Serialize(
+                new { Protocol, Version = policy, request, baseProof, recipes, Profile = profileStamp }, ConverterJson.Options));
+        }
 
         void CheckConditioningCache()
         {
@@ -287,15 +320,23 @@ internal static class FidelityOptimizer
         return report;
     }
 
-    private static List<Recipe> FidelityRecipes(TargetFormat target, CandidateSummary[] shortlist)
+    private static List<Recipe> FidelityRecipes(TargetFormat target, CandidateSummary[] shortlist, bool adaptive = true)
     {
         var recipes = new List<Recipe> { new("reference", target, ReferenceDepth(target)) };
         if (target == TargetFormat.SvdQuantInt4)
             recipes.Add(new("calibrated", target, SearchDepth.Deep));
-        if (NativePacking.Describe(target) is not null || FormatLabels.IsGguf(target))
+        bool scaleSearch = NativePacking.Describe(target) is not null ||
+            FormatLabels.IsGguf(target) && target != TargetFormat.GgufF16;
+        if (scaleSearch)
             recipes.Add(new("tuned", target, SearchDepth.Deep));
         foreach (var other in shortlist.Skip(1).Take(ChallengerLimit - (recipes.Count - 1)))
             recipes.Add(new("alternate-" + other.Format, other.Format, ReferenceDepth(other.Format)));
+        if (adaptive && scaleSearch && recipes.Count - 1 < ChallengerLimit)
+        {
+            if (Quantization.UsesRowScaleRefit(target, SearchDepth.Thorough))
+                recipes.Add(new("adaptive-original", target, SearchDepth.Thorough, OriginalScales: true));
+            recipes.Add(new("adaptive", target, SearchDepth.Thorough));
+        }
         return recipes;
     }
 
@@ -305,15 +346,28 @@ internal static class FidelityOptimizer
         if (reference.CalibrationScore is not double baseline || reference.HoldoutScore is not double baselineHoldout)
             return (reference, "The pinned reference was retained because its paired evaluation is incomplete.");
         bool referencePassed = reference.Qualified == true;
+        var original = trials.FirstOrDefault(trial => trial.Recipe == "adaptive-original");
+        var originalMeasurement = original?.Qualified is not null ? original :
+            original?.ArtifactSha256 is { } originalHash
+                ? trials.FirstOrDefault(trial => trial.Target == original.Target && trial.ArtifactSha256 == originalHash &&
+                    trial.Qualified is not null && trial.CalibrationScore is not null && trial.HoldoutScore is not null)
+                : null;
         var challenger = trials.Skip(1).Where(trial => trial.Qualified == true &&
                 trial.CalibrationScore is double calibration && trial.HoldoutScore is double holdout &&
-                (!referencePassed || calibration < baseline && holdout <= baselineHoldout + 1e-8))
+                (!referencePassed || calibration < baseline && holdout <= baselineHoldout + 1e-8) &&
+                (trial.Recipe != "adaptive" || original is null || MatchesOriginal(calibration, holdout)))
             .OrderBy(trial => trial.CalibrationScore).ThenBy(trial => trial.HoldoutScore).FirstOrDefault();
         if (challenger is not null)
             return (challenger, referencePassed ? "The selected recipe improved calibration and passed the held-out fidelity gate." :
                 "The selected recipe passed both fidelity checks after the reference exceeded a limit.");
         return (reference, referencePassed ? "The pinned reference was retained after the fidelity comparisons." :
             "The pinned reference was retained with fidelity qualification pending. No evaluated recipe passed both gates.");
+
+        bool MatchesOriginal(double calibration, double holdout) =>
+            originalMeasurement is { Qualified: false } ||
+            originalMeasurement is { Qualified: true, CalibrationScore: double oldCalibration, HoldoutScore: double oldHoldout } &&
+                calibration <= oldCalibration + 1e-8 && holdout <= oldHoldout + 1e-8 &&
+                (calibration < oldCalibration - 1e-8 || holdout < oldHoldout - 1e-8);
     }
 
     private static SearchDepth ReferenceDepth(TargetFormat format) =>

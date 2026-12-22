@@ -18,10 +18,10 @@
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 760px; }
 [hidden] { display: none !important; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button { color: inherit; cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
-button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, .tensor-list:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, .tensor-list:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -75,6 +75,10 @@ main { width: min(1510px, 100%); margin-inline: auto; padding: 25px 28px 88px; }
 .field-label, .source-summary dt, .scale-label { color: var(--subtle); font-size: 12px; }
 .source-summary { display: grid; grid-auto-flow: column; gap: 24px; text-align: right; }
 .source-summary dd { font-size: 17px; font-variant-numeric: tabular-nums; }
+.source-warnings {
+  grid-column: 1 / -1; padding: 8px 12px; border-left: 2px solid var(--amber); background: #26251e;
+  color: var(--amber); white-space: pre-line; overflow-wrap: anywhere;
+}
 .work-grid { display: grid; grid-template-columns: minmax(360px, 1.4fr) minmax(310px, 1fr); gap: 15px; align-items: start; }
 .panel { min-width: 0; }
 .panel-head { min-height: 57px; padding: 12px 17px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
@@ -88,10 +92,10 @@ main { width: min(1510px, 100%); margin-inline: auto; padding: 25px 28px 88px; }
 .fit-controls > label { max-width: 235px; }
 .fit-controls > .fit-retention { display: flex; align-items: center; gap: 8px; max-width: none; }
 input[type="range"] { width: 100%; accent-color: var(--accent); }
-input:not([type="range"],[type="checkbox"]), select {
+input:not([type="range"],[type="checkbox"]), select, textarea {
   border: 1px solid #39474b; background: var(--bg); color: var(--text); border-radius: 5px; padding: 7px 9px; min-width: 0;
 }
-input::placeholder { color: #96a6a2; }
+input::placeholder, textarea::placeholder { color: #96a6a2; }
 input[type="checkbox"] { margin: 2px 0 0; accent-color: var(--accent); }
 .destination-app-settings {
   display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 10px; align-items: center;
@@ -145,7 +149,19 @@ details ul { padding-left: 19px; margin-bottom: 3px; display: grid; gap: 5px; }
 .paired { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
 .paired label { display: grid; gap: 5px; }
 .check-label { display: flex; gap: 8px; align-items: flex-start; color: var(--amber); }
+.storage-option { padding: 10px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; }
+.storage-option label { align-items: center; font-weight: 600; color: var(--text); }
+.storage-option:has(:checked) { border-color: var(--cyan); }
+.storage-option:has(:disabled) label { color: var(--subtle); }
+.storage-option p { margin: 4px 0 0 21px; }
 .pin-box { border-block: 1px solid var(--line); padding-block: 6px 8px; }
+#preserve-vae-setting { margin-block: 5px 10px; }
+#preserve-vae-setting label { color: var(--text); align-items: center; cursor: pointer; }
+#bf16-vae-setting { margin-top: 8px; }
+#vae-rounding-setting { margin-top: 12px; }
+#vae-rounding { width: 100%; margin: 4px 0; }
+#vae-rounding-help { margin: 0; }
+#preserve-vae-help, #bf16-vae-help { margin: 2px 0 0 21px; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .chip { font: 12px/1.5 "Consolas", monospace; padding: 3px 7px; background: #253830; border: 1px solid #416051; border-radius: 5px; overflow-wrap: anywhere; }
 .path-row { gap: 4px; }
@@ -187,6 +203,25 @@ dialog::backdrop { background: #050b0dc2; }
 dialog label, dialog input { display: block; width: 100%; margin-bottom: 7px; }
 dialog form > button { margin-top: 10px; }
 .source-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+#tiny-dialog { width: min(650px, 94vw); max-height: 94vh; overflow-wrap: anywhere; }
+#tiny-dialog .paired { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+#tiny-dialog label, #tiny-dialog input { margin: 0; }
+#tiny-setup, .tiny-pickers { display: grid; gap: 12px; }
+#tiny-setup, #tiny-summary { margin-top: 14px; }
+.tiny-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.tiny-picker p, #tiny-status, #tiny-summary p { font-size: 13px; }
+.tiny-picker p, #tiny-folder, #tiny-files { unicode-bidi: plaintext; }
+.tiny-pickers, #tiny-summary { background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 12px; }
+#tiny-summary { display: grid; gap: 3px; }
+#tiny-files-title { color: var(--accent); }
+#tiny-status { color: var(--subtle); }
+#tiny-status[data-kind="error"] { color: var(--danger); }
+#tiny-status[data-kind="check"] { color: var(--amber); }
+#tiny-status:not(:empty), #tiny-actions { margin-top: 12px; }
+#tiny-actions { justify-content: flex-end; }
+#tiny-reset { margin-right: auto; }
+#tiny-progress { display: flex; gap: 10px; align-items: center; }
+#tiny-meter { appearance: none; flex: 1; height: 5px; }
 #online-file { width: 100%; }
 .tensor-list { min-height: 110px; max-height: 47vh; overflow: auto; margin-top: 8px; }
 .tensor { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 9px; padding: 6px 8px; background: var(--bg); border: 1px solid var(--line); border-bottom: 0; text-align: left; overflow-wrap: anywhere; }
@@ -197,5 +232,14 @@ dialog form > button { margin-top: 10px; }
   .work-grid { grid-template-columns: minmax(320px, 1.1fr) minmax(300px, 1fr); }
   #open kbd { display: none; }
   .source-summary { gap: 13px; }
+}
+@media (max-width: 760px) {
+  body { min-width: 0; }
+  .app-header, .view-heading { flex-wrap: wrap; gap: 8px; }
+  .source-actions { justify-content: flex-start; }
+  .work-grid, .result-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  #tiny-dialog .paired, .tiny-picker { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }

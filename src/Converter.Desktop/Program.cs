@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Shell;
@@ -31,7 +31,7 @@ internal static class Program
     }
 }
 
-internal sealed class ConverterWindow : Window
+internal sealed partial class ConverterWindow : Window, IDisposable
 {
     private const string Address = "https://converter.local/index.html";
     private readonly string _profile;
@@ -40,13 +40,15 @@ internal sealed class ConverterWindow : Window
     private SourceInspection? _source;
     private string? _parent;
     private CancellationTokenSource? _active;
+    private CancellationTokenSource? _exactScan;
     private bool _closeAfterJob;
     private LocalWorkspace _workspace = new();
     private ConversionRequest? _branch;
     private bool _pageReady;
     private string? _queuedShellPath;
     private FileSystemWatcher? _sourceWatcher;
-    private DateTime _sourceChanged;
+    private bool _sourceChanged;
+    private long _sourceRevision;
     private System.Windows.Forms.NotifyIcon? _windowsNotice;
     private bool _importing;
 
@@ -79,17 +81,26 @@ internal sealed class ConverterWindow : Window
         Loaded += Initialize;
         Closing += (_, e) =>
         {
+            _exactScan?.Cancel();
             if (_active is null) return;
             e.Cancel = true;
             _closeAfterJob = true;
             _active.Cancel();
         };
-        Closed += (_, _) =>
-        {
-            _sourceWatcher?.Dispose();
-            _windowsNotice?.Dispose();
-            _view.Dispose();
-        };
+        Closed += (_, _) => Dispose();
+    }
+
+    private bool _disposed;
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _sourceWatcher?.Dispose();
+        _sourceWatcher = null;
+        _windowsNotice?.Dispose();
+        _windowsNotice = null;
+        _view.Dispose();
     }
 
     internal bool ActivateFromShell(string? source)
@@ -178,13 +189,20 @@ internal sealed class ConverterWindow : Window
                 "matchOnlineModel" => await MatchOnlineModel(input),
                 "resumeDownload" => await ResumeDownload(),
                 "mergeShards" => await MergeShards(),
+                "chooseTinyVae" => PickTinyPart(input.GetProperty("role").GetString()),
+                "planTinyVae" => await PlanTinyPair(input),
+                "runTinyVae" => await RunTinyPair(input.GetProperty("id").GetGuid()),
+                "verifyTinyVae" => await VerifyTinyPair(input.GetProperty("id").GetGuid()),
+                "revealTinyVae" => RevealTinyPair(input.GetProperty("id").GetGuid()),
+                "cancelTinyVae" => _tinyBusy && Cancel(),
+                "dismissTinyVae" => DismissTinyPair(),
                 "comfyCoverage" => await ComfyCoverage.Query(_source?.Path),
                 "checkComfyLoad" => await CheckComfyLoad(input.TryGetProperty("id", out var loadId) ? loadId.GetGuid() : null),
                 "chooseComfyProfile" => ChooseComfyProfile(),
                 "chooseDestination" => PickDestination(),
                 "importSampling" => PickSampling(),
                 "chooseLanguageCalibration" => PickLanguageCalibration(),
-                "plan" => await Task.Run(() => ConversionEngine.Plan(Request(input))),
+                "plan" => await Plan(Request(input)),
                 "run" => await StartConversion(Request(input), false),
                 "resume" => await StartConversion(Request(input), true),
                 "cancel" => Cancel(),
@@ -192,6 +210,7 @@ internal sealed class ConverterWindow : Window
                 "removeRecipe" => RemoveRecipe(input.GetProperty("id").GetGuid()),
                 "branch" => await Branch(input.GetProperty("id").GetGuid()),
                 "verify" => await Verify(input.GetProperty("id").GetGuid()),
+                "verifyPerceptual" => await VerifyPerceptual(input.GetProperty("id").GetGuid()),
                 "verifyRuntime" => await VerifyRuntime(input.GetProperty("id").GetGuid()),
                 "showExport" => ShowExport(input.GetProperty("id").GetGuid()),
                 "windowsInfo" => await WindowsInfo(),
@@ -235,13 +254,15 @@ internal sealed class ConverterWindow : Window
     private object Snapshot() => new
     {
         source = _source is null ? null : ViewSource(_source),
+        sourceChanged = _sourceChanged,
+        sourceRevision = _sourceRevision,
         destination = _parent,
         history = _workspace.History,
         recipes = _workspace.Recipes,
         branch = _branch,
         pending = _workspace.Pending,
         pendingDownload = _workspace.PendingDownload,
-        onlineMatch = _source is { } source && SameFile(_workspace.OnlineMatch?.File, source.Path)
+        onlineMatch = !_sourceChanged && _source is { } source && SameFile(_workspace.OnlineMatch?.File, source.Path)
             ? _workspace.OnlineMatch : null,
         runtimeEvaluationAvailable = RuntimeEvaluator.Available,
         comfyCoverageAvailable = ComfyCoverage.Available,
@@ -251,7 +272,7 @@ internal sealed class ConverterWindow : Window
     private static object ViewSource(SourceInspection input) => new
     {
         input.Path, input.Container, input.Kind, input.Architecture, input.AlreadyQuantized,
-        input.SourceBytes, input.Shards, input.TensorCount, input.Targets, input.Warnings,
+        input.SourceBytes, input.Shards, input.TensorCount, input.Targets, input.Warnings, input.VaePrecisionEvidence,
         appCompatibility = input.Kind == ArtifactKind.LanguageModel ? null : ImageAppCompatibility.Describe(input),
         tensors = input.Tensors.Take(20_000)
     };
@@ -362,7 +383,7 @@ internal sealed class ConverterWindow : Window
         try
         {
             ReportProgress(new ConversionProgress("Checking existing model", null, 0, 0, "Verifying the file against the publisher's SHA-256"));
-            var match = await Task.Run(() => OnlineModelDownloader.MatchLocalFile(url, id, dialog.FileName, cancellation.Token));
+            var match = await Task.Run(() => OnlineModelDownloader.MatchLocalFile(url, id, dialog.FileName, token: cancellation.Token));
             await Open(match.File);
             _workspace.OnlineMatch = match;
             _workspace.Save(WorkspacePath);
@@ -417,7 +438,7 @@ internal sealed class ConverterWindow : Window
         try
         {
             var progress = new Progress<ConversionProgress>(ReportProgress);
-            var result = await Task.Run(() => OnlineModelDownloader.MergeLocal(source.Path, destination, progress, cancellation.Token));
+            var result = await Task.Run(() => OnlineModelDownloader.MergeLocal(source.Path, destination, progress, token: cancellation.Token));
             await Open(Path.Combine(destination, result.ModelFile));
             NotifyWindows("Model shards merged", result.ModelFile);
             return Snapshot();
@@ -431,6 +452,10 @@ internal sealed class ConverterWindow : Window
 
     private async Task Open(string path)
     {
+        _exactScan?.Cancel();
+        // An online match, merge or download already owns its cancellation source.
+        using var owned = _active is null ? new CancellationTokenSource() : null;
+        var token = (_active ??= owned!).Token;
         _importing = true;
         try
         {
@@ -441,11 +466,15 @@ internal sealed class ConverterWindow : Window
                 string imports = Path.Combine(_profile, "imports");
                 Directory.CreateDirectory(imports);
                 Send(new { eventName = "progress", data = new ConversionProgress("Importing", null, 0, 0, "Reading the tensor-only checkpoint") });
-                var import = await LegacyImporter.Import(path, Path.Combine(imports, "checkpoint-" + Guid.NewGuid().ToString("N")));
+                var import = await LegacyImporter.Import(path, Path.Combine(imports, "checkpoint-" + Guid.NewGuid().ToString("N")), token);
                 path = import.ModelFile;
                 Send(new { eventName = "progress", data = new ConversionProgress("Imported", null, 1, 1, "The imported weights are ready", 1) });
             }
-            _source = await Task.Run(() => ConversionEngine.Inspect(path));
+            var inspected = await Task.Run(() => ConversionEngine.Inspect(path, ArtifactKind.Unknown, null, token), token);
+            token.ThrowIfCancellationRequested();
+            _source = inspected;
+            _sourceChanged = false;
+            _sourceRevision++;
             WatchSource(_source.Path);
             _workspace.LastSource = path;
             _workspace.Save(WorkspacePath);
@@ -454,7 +483,9 @@ internal sealed class ConverterWindow : Window
         finally
         {
             _importing = false;
-            DeliverShellSelection();
+            if (owned is not null) _active = null;
+            if (owned is not null && _closeAfterJob) Close();
+            else DeliverShellSelection();
         }
     }
 
@@ -469,18 +500,23 @@ internal sealed class ConverterWindow : Window
                 NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName
             };
             watcher.Changed += Changed;
+            watcher.Created += Changed;
             watcher.Renamed += Changed;
             watcher.Deleted += Changed;
+            watcher.Error += Changed;
             watcher.EnableRaisingEvents = true;
             _sourceWatcher = watcher;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
 
-        void Changed(object sender, FileSystemEventArgs args) => Dispatcher.BeginInvoke(new Action(() =>
+        void Changed(object sender, EventArgs args) => Dispatcher.BeginInvoke(new Action(() =>
         {
-            if (sender != _sourceWatcher || DateTime.UtcNow - _sourceChanged < TimeSpan.FromSeconds(1)) return;
-            _sourceChanged = DateTime.UtcNow;
-            Send(new { eventName = "sourceChanged", data = "The source file changed in Windows. Reload it before using a saved forecast." });
+            if (sender != _sourceWatcher || _sourceChanged) return;
+            _exactScan?.Cancel();
+            _sourceChanged = true;
+            if (SameFile(_workspace.OnlineMatch?.File, path)) _workspace.OnlineMatch = null;
+            Send(new { eventName = "sourceChanged", sourceRevision = _sourceRevision,
+                data = "The source may have changed in Windows. Reload it before continuing." });
         }));
     }
 
@@ -491,6 +527,7 @@ internal sealed class ConverterWindow : Window
             await Open(path);
             Send(new { eventName = "workspace", data = Snapshot() });
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is ConversionException or JsonException or IOException or ArgumentException or OverflowException)
         {
             Send(new { eventName = "notice", data = ex.Message });
@@ -499,6 +536,7 @@ internal sealed class ConverterWindow : Window
 
     private ConversionRequest Request(JsonElement input)
     {
+        if (_sourceChanged) throw new ConversionException("Reload the changed source before converting.");
         var model = _source ?? throw new ConversionException("Open a source model first.");
         string parent = _parent ?? throw new ConversionException("Choose where exports should be saved.");
         var recipe = input.Deserialize<RecipeDraft>(ConverterJson.Options) ??
@@ -507,14 +545,37 @@ internal sealed class ConverterWindow : Window
         if (name.Length is 0 or > 120 || name is "." or ".." || name.EndsWith('.') ||
             name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             throw new ConversionException("Use a valid name for the new export folder.");
-        return new ConversionRequest(model.Path, Path.Combine(parent, name), recipe.Target, recipe.Depth, recipe.Device,
+        var request = new ConversionRequest(model.Path, Path.Combine(parent, name), recipe.Target, recipe.Depth, recipe.Device,
             recipe.MaximumBytes, recipe.Preserve, recipe.Requantize, Resources: recipe.Resources, GpuFit: recipe.GpuFit,
-            FullPrecisionMatmul: recipe.FullPrecisionMatmul, LanguageCalibration: recipe.LanguageCalibration);
+            FullPrecisionMatmul: recipe.FullPrecisionMatmul, LanguageCalibration: recipe.LanguageCalibration,
+            BFloat16Vae: recipe.BFloat16Vae, GuardVaeRounding: recipe.GuardVaeRounding, AdaptiveVae: recipe.AdaptiveVae,
+            PreferTestedComfyUi: recipe.PreferTestedComfyUi, RoundQ8FallbackToFp16: recipe.RoundQ8FallbackToFp16,
+            ExactBf16: recipe.ExactBf16, NvFp4Search: recipe.NvFp4Search,
+            RoundFp8FallbackToFp16: recipe.RoundFp8FallbackToFp16);
+        ConversionEngine.ValidateFp8Fallback(request);
+        if (request.RoundFp8FallbackToFp16 && !model.Targets.Any(t =>
+                t.Format == TargetFormat.ScaledFp8 && t.Available && t.RoundedFp8FallbackTensors > 0))
+            throw new ConversionException("FP8 Compact needs an eligible standalone SD 1.x or 2.x diffusion model.");
+        return request;
+    }
+
+    private async Task<PlanSummary> Plan(ConversionRequest request)
+    {
+        // The desktop debounces edits, but scanning large tensors can outlast a second edit.
+        _exactScan?.Cancel();
+        if (!request.ExactBf16) return await Task.Run(() => ConversionEngine.Plan(request));
+        using var current = new CancellationTokenSource();
+        _exactScan = current;
+        try { return await Task.Run(() => ConversionEngine.Plan(request, token: current.Token)); }
+        catch (OperationCanceledException) { throw new ConversionException("The BF16 check was canceled."); }
+        finally { if (_exactScan == current) _exactScan = null; }
     }
 
     private async Task<object?> StartConversion(ConversionRequest request, bool resume)
     {
         EnsureIdle();
+        if (resume && (_workspace.Pending?.RoundFp8FallbackToFp16 ?? false) != request.RoundFp8FallbackToFp16)
+            throw new ConversionException("Restore the saved FP8 Compact setting before resuming.");
         if (!resume && request.Depth == SearchDepth.Fidelity && _source?.Kind == ArtifactKind.LoRA)
         {
             var dialog = new OpenFileDialog { Title = "Select the LoRA's matching SDXL base", Filter = "SDXL checkpoint|*.safetensors" };
@@ -528,7 +589,7 @@ internal sealed class ConverterWindow : Window
             _workspace.Pending = request;
             _workspace.Save(WorkspacePath);
             var progress = new Progress<ConversionProgress>(ReportProgress);
-            var report = await Task.Run(() => ConversionEngine.Run(request, resume, progress, cancellation.Token));
+            var report = await Task.Run(() => ConversionEngine.Run(request, resume, progress, token: cancellation.Token));
             var history = new ExportHistory(Guid.NewGuid(), request, report);
             _workspace.History.Insert(0, history);
             _workspace.Pending = null;
@@ -550,12 +611,13 @@ internal sealed class ConverterWindow : Window
         return _active is not null;
     }
 
-    private IReadOnlyList<SavedRecipe> SaveRecipe(JsonElement data)
+    private List<SavedRecipe> SaveRecipe(JsonElement data)
     {
         string name = data.GetProperty("name").GetString()?.Trim() ?? "";
         if (name.Length is 0 or > 70) throw new ConversionException("Enter a short name for this recipe.");
         var draft = data.GetProperty("recipe").Deserialize<RecipeDraft>(ConverterJson.Options) ??
             throw new ConversionException("The recipe is missing.");
+        if (draft.RoundFp8FallbackToFp16) _ = Request(data.GetProperty("recipe"));
         int version = _workspace.Recipes.Where(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
             .Select(r => r.Version).DefaultIfEmpty().Max() + 1;
         _workspace.Recipes.Insert(0, new SavedRecipe(Guid.NewGuid(), name, version, draft));
@@ -563,7 +625,7 @@ internal sealed class ConverterWindow : Window
         return _workspace.Recipes;
     }
 
-    private IReadOnlyList<SavedRecipe> RemoveRecipe(Guid id)
+    private List<SavedRecipe> RemoveRecipe(Guid id)
     {
         _workspace.Recipes.RemoveAll(r => r.Id == id);
         _workspace.Save(WorkspacePath);
@@ -603,8 +665,8 @@ internal sealed class ConverterWindow : Window
         {
             ReportProgress(new ConversionProgress("Checking ComfyUI load", null, 0, 0, "Opening the weights with the local loader"));
             var proof = await Task.Run(() => export is null
-                ? ComfyCoverage.VerifyModelLoad(source!.Path, digest, cancellation.Token)
-                : ComfyCoverage.VerifyExportLoad(export, cancellation.Token));
+                ? ComfyCoverage.VerifyModelLoad(source!.Path, digest, token: cancellation.Token)
+                : ComfyCoverage.VerifyExportLoad(export, token: cancellation.Token));
             if (id is { } checkedId)
             {
                 var item = Job(checkedId);
@@ -623,6 +685,32 @@ internal sealed class ConverterWindow : Window
 
     private static bool SameFile(string? left, string right) =>
         string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    private async Task<PerceptualReviewResult?> VerifyPerceptual(Guid id)
+    {
+        EnsureIdle();
+        var item = Job(id);
+        var dialog = new OpenFileDialog { Title = "Choose trusted image comparison scores", Filter = "Comparison scores|*.json" };
+        if (dialog.ShowDialog(this) != true) return null;
+        string path = dialog.FileName;
+        using var cancellation = new CancellationTokenSource();
+        _active = cancellation;
+        try
+        {
+            var result = await Task.Run(() => PerceptualReview.Run(item.Request.Destination, path, cancellation.Token));
+            if (result.CandidateArtifactSha256 != item.Report.ArtifactSha256 ||
+                result.SourceArtifactSha256 != item.Report.Perceptual.SourceArtifactSha256 ||
+                result.Evaluation != item.Report.Perceptual.Evaluation && result.Evaluation != "video-frame")
+                throw new ConversionException("The export no longer matches this history entry.");
+            return result;
+        }
+        finally
+        {
+            _active = null;
+            if (_closeAfterJob) Close();
+            else DeliverShellSelection();
+        }
+    }
 
     private async Task<ExportHistory?> VerifyRuntime(Guid id)
     {
@@ -643,11 +731,11 @@ internal sealed class ConverterWindow : Window
         {
             var progress = new Progress<ConversionProgress>(ReportProgress);
             var report = await Task.Run(() => RuntimeEvaluator.Run(item.Request.Destination, baseModel,
-                DevicePreference.Auto, progress, cancellation.Token));
+                DevicePreference.Auto, progress, token: cancellation.Token));
             var completed = item with { Report = report };
             _workspace.History[_workspace.History.IndexOf(item)] = completed;
             _workspace.Save(WorkspacePath);
-            NotifyWindows("Runtime comparison complete", report.RuntimeVerified ? "The export passed its comparison." :
+            NotifyWindows("Runtime comparison complete", report.RuntimeVerified ? "The runtime checks passed. See Results for image evidence." :
                 "Open the result to review the measured fidelity.");
             return completed;
         }
@@ -674,7 +762,7 @@ internal sealed class ConverterWindow : Window
             server = Path.Combine(AppContext.BaseDirectory, "server", "ModelFormatConverter.Server.exe") };
     }
 
-    private bool SetWindowsShell(bool enabled) => WindowsShellRegistration.Set(enabled);
+    private static bool SetWindowsShell(bool enabled) => WindowsShellRegistration.Set(enabled);
 
     private bool SetWindowsNotifications(bool enabled)
     {
@@ -684,7 +772,7 @@ internal sealed class ConverterWindow : Window
         return enabled;
     }
 
-    private bool CopyServerPath()
+    private static bool CopyServerPath()
     {
         string exe = Path.Combine(AppContext.BaseDirectory, "server", "ModelFormatConverter.Server.exe");
         if (!File.Exists(exe)) throw new ConversionException("The integration server is missing from this build.");
@@ -745,7 +833,16 @@ internal sealed class ConverterWindow : Window
 
 internal sealed record RecipeDraft(string ExportName, TargetFormat Target, SearchDepth Depth, DevicePreference Device,
     long? MaximumBytes, string[] Preserve, bool Requantize, ResourcePreferences? Resources = null, GpuFitOptions? GpuFit = null,
-    IReadOnlyList<string>? FullPrecisionMatmul = null, string? LanguageCalibration = null);
+    IReadOnlyList<string>? FullPrecisionMatmul = null, string? LanguageCalibration = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool BFloat16Vae = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GuardVaeRounding = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AdaptiveVae = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PreferTestedComfyUi = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RoundQ8FallbackToFp16 = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RoundFp8FallbackToFp16 = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ExactBf16 = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NvFp4SearchConverter))]
+    NvFp4Search NvFp4Search = NvFp4Search.Standard);
 internal sealed record SavedRecipe(Guid Id, string Name, int Version, RecipeDraft Draft);
 internal sealed record ExportHistory(Guid Id, ConversionRequest Request, ConversionReport Report)
 {

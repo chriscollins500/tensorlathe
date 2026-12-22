@@ -4,6 +4,8 @@ namespace ModelFormatConverter;
 
 public static partial class ComfyCoverage
 {
+    private static readonly string[] RegistryFiles = ["model_detection.py", "supported_models.py", "quant_ops.py", "utils.py"];
+
     private const string Script = "comfy_architectures.py";
     internal const int MaximumPackingWeights = 24_576;
     private const int MaximumProbeCharacters = 4 * 1024 * 1024;
@@ -26,8 +28,8 @@ public static partial class ComfyCoverage
         return File.Exists(Path.Combine(development, Script)) ? development : null;
     }
 
-    public static async Task<JsonElement> Query(string? source = null, CancellationToken token = default,
-        Action<string>? authorizeRead = null)
+    public static async Task<JsonElement> Query(string? source = null, Action<string>? authorizeRead = null,
+        CancellationToken token = default)
     {
         var profile = EvaluationProfile.Load() ?? throw new ConversionException("Configure a local ComfyUI evaluation profile.");
         string directory = ScriptDirectory() ?? throw new ConversionException("This build has no ComfyUI layout probe.");
@@ -43,7 +45,11 @@ public static partial class ComfyCoverage
         if (input.AlreadyQuantized || input.Container != ModelContainer.Safetensors ||
             input.Kind is not (ArtifactKind.Unknown or ArtifactKind.Checkpoint or ArtifactKind.DiffusionModel)) return;
         var profile = EvaluationProfile.Load();
-        if (profile is null || ScriptDirectory() is not { } directory) return;
+        if (profile is null || ScriptDirectory() is not { } directory)
+        {
+            input.TryBuiltInPacking();
+            return;
+        }
         try
         {
             var result = GetPacking(profile, directory, input, token).GetAwaiter().GetResult();
@@ -52,7 +58,10 @@ public static partial class ComfyCoverage
         }
         catch (ConversionException)
         {
-            input.RegistryNote = "The configured ComfyUI layout probe could not complete. Portable float recipes may still be available.";
+            token.ThrowIfCancellationRequested();
+            input.TryBuiltInPacking();
+            input.RegistryNote = "The configured ComfyUI layout probe could not complete. " +
+                (input.RegistryNote ?? "Portable float recipes may still be available.");
         }
     }
 
@@ -64,7 +73,7 @@ public static partial class ComfyCoverage
             input.Path, input.Metadata, profile = profile.Stamp(), worker = directory,
             updated = File.GetLastWriteTimeUtc(Path.Combine(directory, Script)),
             sources = input.Paths.Select(path => new { path, modified = File.GetLastWriteTimeUtc(path) }),
-            registry = new[] { "model_detection.py", "supported_models.py", "quant_ops.py", "utils.py" }
+            registry = RegistryFiles
                 .Select(file => File.GetLastWriteTimeUtc(Path.Combine(profile.ComfyRoot, "comfy", file))),
             tensors = input.Tensors.Select(t => new { t.Name, t.Shape, t.Dtype })
         }, ConverterJson.Options));

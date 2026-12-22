@@ -20,7 +20,7 @@ internal static class GpuFit
     private static readonly (string Id, TargetFormat Format, SearchDepth Depth)[] TunedRecipes =
     [
         .. DefaultRecipes,
-        ("int8-row-tuned", TargetFormat.Int8, SearchDepth.Deep),
+        ("int8-row-tuned", TargetFormat.Int8Tensorwise, SearchDepth.Deep),
         ("fp8-e5m2-tuned", TargetFormat.ScaledFp8E5M2, SearchDepth.Deep),
         ("int4-convrot-tuned", TargetFormat.Int4ConvRot, SearchDepth.Deep),
         ("w6a8-tuned", TargetFormat.W6A8, SearchDepth.Deep),
@@ -67,7 +67,7 @@ internal static class GpuFit
             throw new ConversionException("Select distinct supported GPU Fit recipes.");
     }
 
-    internal static PlanSummary Plan(BinaryInput input, ConversionRequest request)
+    internal static PlanSummary Plan(BinaryInput input, ConversionRequest request, CancellationToken token)
     {
         var workload = request.GpuFit!;
         ValidateOptions(workload, input.Architecture);
@@ -78,11 +78,15 @@ internal static class GpuFit
         var plans = new List<GpuFitCandidatePlan>();
         var requested = workload.TrialRecipes;
         var selectedRecipes = requested is null ? DefaultRecipes : requested.Select(id => Recipes.Single(recipe => recipe.Id == id));
+        ExactNative? exact = null;
         foreach (var (id, format, depth) in selectedRecipes)
         {
             try
             {
-                var plan = Planning.Create(input, format, request.Preserve);
+                if (depth == SearchDepth.Thorough)
+                    exact ??= ExactNative.For(input, request with { Target = TargetFormat.Auto, Depth = depth }, token);
+                var plan = Planning.Create(input, format, request.Preserve, token: token,
+                    exactNative: depth == SearchDepth.Thorough ? exact : null);
                 if (request.MaximumBytes is long limit && plan.Total > limit)
                     throw new ConversionException("The resulting file exceeds the size limit.");
                 if (CastBackend.RequiresGpu(request.Device) && !ConversionEngine.GpuCastPlan(plan))

@@ -88,7 +88,7 @@ def main():
         reference.enable_group_offload(onload_device=torch.device("cuda"), offload_device=torch.device("cpu"),
                                        offload_type="block_level", num_blocks_per_group=1)
         with torch.inference_mode():
-            for sample, (inputs, step, measured) in zip(samples, inputs_and_results):
+            for sample, (inputs, step, measured) in zip(samples, inputs_and_results, strict=True):
                 result = reference(**inputs, timestep=torch.tensor([step], device="cuda", dtype=dtype),
                                    img_ids=grid, txt_ids=text_ids, return_dict=False)[0].float()
                 if not torch.isfinite(result).all():

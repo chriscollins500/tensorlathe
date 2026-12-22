@@ -25,6 +25,7 @@ internal sealed class CastBackend(DevicePreference preference, ResourcePreferenc
     private IReadOnlyList<int>? _cudaIds;
     private IReadOnlyList<VulkanCasting.Adapter>? _vulkanIds;
     private int _cpuThreads = 1;
+    internal TransferTiles Tiles { get; } = new();
     internal IReadOnlyList<BackendTrial> Trials => _trials;
     internal string Device => _chosen.Length == 0
         ? (_cpuLimit > 1 ? $"CPU (up to {_cpuLimit} threads)" : "CPU")
@@ -37,7 +38,7 @@ internal sealed class CastBackend(DevicePreference preference, ResourcePreferenc
     private IReadOnlyList<VulkanCasting.Adapter> VulkanIds => _vulkanIds ??= preference is DevicePreference.Auto or DevicePreference.Vulkan
         ? VulkanCasting.Enumerate() : [];
     internal int CastTileBytes(string dtype) => dtype == "F32" && CudaIds.Count + VulkanIds.Count > 1 && resources?.GpuDevices != 1
-        ? 16 * 1024 * 1024 : 4 * 1024 * 1024;
+        ? TransferTiles.MaximumInputBytes : 4 * 1024 * 1024;
 
     internal void Apply(byte[] source, int read, byte[] target, int write, string dtype, string format, string name,
         ref ErrorMeasure error)
@@ -313,8 +314,10 @@ internal sealed unsafe class CudaCasting : IGpuCasting
             var code = Encoding.ASCII.GetBytes(Ptx + '\0');
             fixed (byte* ptx = code)
                 Check(ModuleLoadData(out _module, ptx), "load PTX");
-            Check(ModuleGetFunction(out _fp16, _module, "f32_fp16"), "load FP16 cast");
-            Check(ModuleGetFunction(out _bf16, _module, "f32_bf16"), "load BF16 cast");
+            fixed (byte* symbol = "f32_fp16\0"u8)
+                Check(ModuleGetFunction(out _fp16, _module, symbol), "load FP16 cast");
+            fixed (byte* symbol = "f32_bf16\0"u8)
+                Check(ModuleGetFunction(out _bf16, _module, symbol), "load BF16 cast");
             Check(ContextSetCurrent(0), "release the device context");
         }
         catch
@@ -326,12 +329,18 @@ internal sealed unsafe class CudaCasting : IGpuCasting
 
     public void Cast(byte[] source, int sourceOffset, int size, byte[] target, int targetOffset, int output, string dtype)
     {
+        ObjectDisposedException.ThrowIf(_context == 0, this);
         Check(ContextSetCurrent(_context), "select context");
         try
         {
             CastCurrent(source, sourceOffset, size, target, targetOffset, output, dtype);
         }
-        finally { _ = ContextSetCurrent(0); }
+        catch
+        {
+            CheckCleanup(ContextSetCurrent(0), "release the device context");
+            throw;
+        }
+        Check(ContextSetCurrent(0), "release the device context");
     }
 
     private void CastCurrent(byte[] source, int sourceOffset, int size, byte[] target, int targetOffset, int output, string dtype)
@@ -361,23 +370,41 @@ internal sealed unsafe class CudaCasting : IGpuCasting
         if (result != 0) throw new ConversionException($"CUDA could not {call} (driver status {result}).");
     }
 
-    private void ReleaseBuffers()
+    private static void CheckCleanup(int result, string call)
     {
-        if (_source != 0) MemFree(_source);
-        if (_destination != 0) MemFree(_destination);
-        _source = 0;
-        _destination = 0;
+        if (result != 0) Trace.TraceWarning($"CUDA could not {call} (driver status {result}).");
+    }
+
+    private void ReleaseBuffers(bool disposing = false)
+    {
         _capacity = 0;
+        Release(ref _source, "free the input buffer");
+        Release(ref _destination, "free the output buffer");
+
+        void Release(ref ulong address, string operation)
+        {
+            if (address == 0) return;
+            int result = MemFree(address);
+            if (result == 0) address = 0;
+            else if (disposing) CheckCleanup(result, operation);
+            else Check(result, operation);
+        }
     }
 
     public void Dispose()
     {
         if (_context == 0) return;
-        ContextSetCurrent(_context);
-        ReleaseBuffers();
-        if (_module != 0) ModuleUnload(_module);
-        ContextDestroy(_context);
-        _context = 0;
+        int current = ContextSetCurrent(_context);
+        if (current == 0)
+        {
+            ReleaseBuffers(disposing: true);
+            if (_module != 0) CheckCleanup(ModuleUnload(_module), "unload the module");
+            _module = 0;
+        }
+        else CheckCleanup(current, "select the context for cleanup");
+        int destroyed = ContextDestroy(_context);
+        if (destroyed == 0) _context = 0;
+        else CheckCleanup(destroyed, "destroy the context");
     }
 
     // Use the driver that shipped with the GPU. The kernels need no CUDA toolkit or Python runtime.
@@ -417,8 +444,8 @@ internal sealed unsafe class CudaCasting : IGpuCasting
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport(Driver, EntryPoint = "cuModuleLoadData")] private static extern int ModuleLoadData(out nint module, byte* text);
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [DllImport(Driver, EntryPoint = "cuModuleGetFunction", CharSet = CharSet.Ansi)]
-    private static extern int ModuleGetFunction(out nint function, nint module, string name);
+    [DllImport(Driver, EntryPoint = "cuModuleGetFunction", ExactSpelling = true)]
+    private static extern int ModuleGetFunction(out nint function, nint module, byte* name);
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport(Driver, EntryPoint = "cuModuleUnload")] private static extern int ModuleUnload(nint module);
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

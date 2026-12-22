@@ -8,12 +8,12 @@ import logging
 import math
 import mmap
 import os
-from pathlib import Path
 import struct
 import sys
 import time
 import types
 import warnings
+from pathlib import Path
 
 os.environ.pop("SSLKEYLOGFILE", None)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -63,7 +63,14 @@ def runtime(args):
         sys.argv.append("--cpu")
     elif getattr(args, "isolated_qwen", False):
         residency = "--novram" if args.qwen_minimum_residency else "--lowvram"
-        sys.argv.extend([residency, "--disable-dynamic-vram", "--disable-pinned-memory", "--disable-async-offload"])
+        sys.argv.extend([residency, "--disable-dynamic-vram"])
+        streams = getattr(args, "qwen_async_offload_streams", None)
+        if streams is None or getattr(args, "qwen_unpinned_offload", False):
+            sys.argv.append("--disable-pinned-memory")
+        if streams is None:
+            sys.argv.append("--disable-async-offload")
+        else:
+            sys.argv.extend(["--async-offload", str(streams)])
     else:
         sys.argv.append("--novram" if args.family == "qwen" else "--lowvram")
     from comfy import options
@@ -165,7 +172,7 @@ def sample_model(args, model, sample, torch, encoded, negative):
         noise = sample.prepare_noise(latent, seed)
         trace = []
 
-        def on_step(step, denoised, _x, _total):
+        def on_step(step, denoised, _x, _total, *, trace=trace):
             if step == 0:
                 trace.append(denoised.detach().cpu().float())
 

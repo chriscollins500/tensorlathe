@@ -65,7 +65,7 @@ internal static partial class SvdQuantExporter
     private static long RequiredSpace => 2 * OutputBytes + 16 * 1024 * 1024;
 
     internal static ConversionReport Run(BinaryInput input, ConversionRequest request, bool resume,
-        IProgress<ConversionProgress>? progress, CancellationToken token, long started, string? calibration)
+        IProgress<ConversionProgress>? progress, long started, string? calibration, CancellationToken token)
     {
         _ = Plan(input, request);
         string destination = request.Destination;
@@ -88,7 +88,7 @@ internal static partial class SvdQuantExporter
         var sources = ConversionEngine.HashSources(input, progress, token);
         string scriptHash = ConversionEngine.HashFile(Path.Combine(ModelWorkers.Root, Script), token);
         string packerHash = ConversionEngine.HashFile(Path.Combine(Backend, "deepcompressor", "backend", "nunchaku", "convert.py"), token);
-        var complete = File.Exists(reportPath) ? ConversionEngine.Verify(stage, token) : null;
+        var complete = File.Exists(reportPath) ? ConversionEngine.Verify(stage, token: token) : null;
         bool ownsCalibration = request.Depth == SearchDepth.Thorough && calibration is null;
         if (ownsCalibration && (complete is null || File.Exists(Path.Combine(stage, "flux-activations.safetensors"))))
         {
@@ -119,7 +119,7 @@ internal static partial class SvdQuantExporter
                 throw new ConversionException("The saved job belongs to another source or recipe.");
         }
         Directory.CreateDirectory(blocks);
-        if (!File.Exists(journal)) ConversionEngine.WriteJson(journal, new JobState(recipe, sources));
+        if (!File.Exists(journal)) ConversionEngine.WriteJson(journal, new JobState(recipe, sources), token);
         File.Delete(building);
         File.Delete(artifact);
         long cached = cache.Where(f => f.Extension == ".safetensors").Sum(f => f.Length);
@@ -153,7 +153,7 @@ internal static partial class SvdQuantExporter
             [], Stopwatch.GetElapsedTime(started).TotalSeconds, peak, true, false,
             ["Execute the packed artifact with Nunchaku INT4.", "Compare original and packed denoising on matched images."],
             packed.Evidence, ActivationCalibrationSha256: calibrationHash);
-        ConversionEngine.WriteJson(reportPath, result);
+        ConversionEngine.WriteJson(reportPath, result, CancellationToken.None);
         Publish(result);
         return result;
 

@@ -1,15 +1,15 @@
 """Compare native ComfyUI image exports with their original weights on the same GPU."""
 
 import argparse
-from dataclasses import dataclass
 import gc
-from importlib.metadata import PackageNotFoundError, version
 import json
 import os
-from pathlib import Path
 import statistics
 import sys
 import time
+from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from paired_denoisers import GATES, mapped_weights, release
@@ -33,6 +33,7 @@ PRESETS = {
     "sd3": Preset("SD3", 768, 24, 4.0, "euler", "simple"),
     "krea2": Preset("KREA2", 1024, 8, 1.0, "euler", "simple"),
     "moss_image": Preset("MOSS_IMAGE", 1024, 25, 2.5, "er_sde", "simple"),
+    "flux1_schnell": Preset("FLUX", 1024, 4, 1.0, "euler", "simple"),
     "flux2": Preset("FLUX2", 1024, 4, 1.0, "euler", "flux2"),
     "flux3": Preset("FLUX3", 1024, 16, 1.0, "euler", "simple"),
     "hidream_o1": Preset(None, 2048, 8, 3.0, "dpmpp_2m_sde_gpu", "normal"),
@@ -43,11 +44,11 @@ PRESETS = {
 CLASSIC_CONFIGS = {"sd15": "SD15", "sd20": "SD20", "sdxl": "SDXL", "sd3": "SD3"}
 
 CASES = (
-    ("calibration", 603821, "A close, slightly elevated photograph of a red enamel kettle on a worn blue wooden counter. "
-     "The handle and lid are visible. A white window on the left casts soft morning light and a shadow to the right."),
-    ("holdout", 445910, "A square product photograph of three translucent glass marbles resting on folded ivory linen. "
+    ("calibration", 603821, ("A close, slightly elevated photograph of a red enamel kettle on a worn blue wooden counter. "
+     "The handle and lid are visible. A white window on the left casts soft morning light and a shadow to the right.")),
+    ("holdout", 445910, ("A square product photograph of three translucent glass marbles resting on folded ivory linen. "
      "A green marble sits at the left edge of the group, a blue marble is centered, and an amber marble sits to the right. "
-     "Soft side lighting shows the woven fabric and draws a narrow reflection in each marble."),
+     "Soft side lighting shows the woven fabric and draws a narrow reflection in each marble.")),
 )
 
 
@@ -58,12 +59,13 @@ def arguments():
     parser.add_argument("converted", type=Path)
     parser.add_argument("--comfy", type=Path, required=True)
     parser.add_argument("--site-packages", type=Path)
-    parser.add_argument("--text", type=Path)
+    parser.add_argument("--text", type=Path, action="append", dest="text_encoders")
     parser.add_argument("--vae", type=Path)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--dependency-overlay", type=Path)
     args = parser.parse_args()
+    args.text = args.text_encoders[-1] if args.text_encoders else None
     if not valid_assets(args):
         parser.error("The split native model requires its matching text encoder and VAE.")
     return args
@@ -109,7 +111,17 @@ def uses_split_weights(args):
     return args.text is not None if args.family in CLASSIC_CONFIGS else PRESETS[args.family].clip is not None
 
 
+def text_encoder_paths(args):
+    if args.family == "flux1_schnell" and getattr(args, "text_encoders", None):
+        return tuple(args.text_encoders)
+    return (args.text,) if args.text is not None else ()
+
+
 def valid_assets(args):
+    if args.family == "flux1_schnell":
+        encoders = text_encoder_paths(args)
+        return (len(encoders) == len(set(encoders)) == 2 and all(path.is_file() for path in encoders)
+                and args.vae is not None and args.vae.is_file())
     if args.family in CLASSIC_CONFIGS:
         return (args.text is None) == (args.vae is None)
     return not uses_split_weights(args) or args.text is not None and args.vae is not None
@@ -140,6 +152,8 @@ def prepare_sampler(args, preset, sample, model, torch, width, height, *, last_s
     classic = CLASSIC_CONFIGS.get(args.family)
     if args.family == "z_image":
         matches = type(config).__name__ == "ZImage"
+    elif args.family == "flux1_schnell":
+        matches = type(config).__name__ == "FluxSchnell"
     elif classic is not None:
         matches = type(config).__name__ == classic
     else:
@@ -190,7 +204,7 @@ def sample_pair(args, preset, sample, model, encoded, torch):
         trace = []
         measurement = DeviceMeasurement(torch, args.device)
 
-        def after_step(step, denoised, _state, _count):
+        def after_step(step, denoised, _state, _count, *, measurement=measurement, trace=trace):
             if step == 0:
                 trace.append(denoised.detach().cpu().float())
             measurement.observe()
@@ -220,7 +234,7 @@ def compare(args, preset, torch, model_management, sample, sd):
     encoded, conditioning = None, None
     if uses_split_weights(args):
         measurement = DeviceMeasurement(torch, args.device)
-        clip = sd.load_clip([str(args.text)], clip_type=getattr(sd.CLIPType, preset.clip))
+        clip = sd.load_clip([str(path) for path in text_encoder_paths(args)], clip_type=getattr(sd.CLIPType, preset.clip))
         if clip is None:
             raise ValueError("ComfyUI did not recognize the reference text encoder.")
         encoded = encode(clip)
@@ -266,7 +280,7 @@ def evidence(rounds, gates=GATES, cohort=CASES):
             "load": arm["load"], "runs": rows,
             "median_denoise_seconds": statistics.median(row["denoise"]["seconds"] for row in rows),
             "max_denoise_peak_allocated_bytes": max(row["denoise"].get("peak_allocated_bytes", 0) for row in rows),
-            "max_denoise_sampled_device_used_bytes": max((row["denoise"].get("sampled_device_used_bytes") or 0 for row in rows)),
+            "max_denoise_sampled_device_used_bytes": max(row["denoise"].get("sampled_device_used_bytes") or 0 for row in rows),
         }
     return {"qualified": all(split["qualified"] for split in splits.values()), "selection": splits, "cases": cases,
             "gates": {name + "_relative_rmse": threshold for name, threshold in gates.items()}, "performance": performance}
@@ -286,9 +300,9 @@ def comfy_runtime(args):
     from comfy import options
 
     options.enable_args_parsing()
+    import torch
     from comfy import model_management, sample, sd
     from comfyui_version import __version__ as comfy_version
-    import torch
 
     wanted_device = args.device
     args.device = model_management.get_torch_device()
@@ -321,7 +335,7 @@ def main():
         "device": "hip" if args.device.type == "cuda" and torch.version.hip else args.device.type,
         "adapter": None if adapter is None else {"name": adapter.name, "memory_bytes": adapter.total_memory},
         "source_sha256": fingerprint(args.source), "artifact_sha256": fingerprint(args.converted),
-        "references": {p.name: fingerprint(p) for p in (args.text, args.vae) if p},
+        "references": {p.name: fingerprint(p) for p in (*text_encoder_paths(args), args.vae) if p},
         "conditioning": conditioning, "width": preset.pixels, "height": preset.pixels,
         "sampler": preset.sampler, "scheduler": preset.scheduler, "steps": preset.steps, "guidance": preset.cfg,
         "workload": "fixed text-to-image parity, batch 1",

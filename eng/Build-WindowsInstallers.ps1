@@ -1,4 +1,4 @@
-[CmdletBinding(DefaultParameterSetName = 'Archive')]
+﻿[CmdletBinding(DefaultParameterSetName = 'Archive')]
 param(
     [Parameter(Mandatory, ParameterSetName = 'Archive')] [string] $Archive,
     [Parameter(ParameterSetName = 'Archive')] [switch] $MsiOnly,
@@ -24,7 +24,7 @@ function Invoke-BuildCommand([string] $Command, [string[]] $Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Command failed with exit code $LASTEXITCODE." }
 }
 
-function New-InstallerIdentity([string] $CanonicalName) {
+function Get-InstallerIdentity([string] $CanonicalName) {
     $digest = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($CanonicalName))
     # UUIDv8: stable and namespaced for Windows Installer product and component identities.
     $digest[6] = ($digest[6] -band 0x0f) -bor 0x80
@@ -32,7 +32,7 @@ function New-InstallerIdentity([string] $CanonicalName) {
     [Guid]::new([byte[]]($digest[0..15]), $true)
 }
 
-function Get-InstallerVersions([string] $ProductVersion) {
+function Get-InstallerVersion([string] $ProductVersion) {
     if ($ProductVersion -cnotmatch $productVersionPattern) { throw "Unexpected TensorLathe version: $ProductVersion" }
     $major = [int]$Matches.major
     $minor = [int]$Matches.minor
@@ -47,7 +47,7 @@ function Get-InstallerVersions([string] $ProductVersion) {
         App = $ProductVersion
         Msi = "$major.$minor.$(($patch * 256) + $preview)"
         Pe = "$major,$minor,$patch,$preview"
-        ProductCode = (New-InstallerIdentity ('TensorLathe.x64.product/' + $ProductVersion.Split('+')[0])).ToString('B')
+        ProductCode = (Get-InstallerIdentity ('TensorLathe.x64.product/' + $ProductVersion.Split('+')[0])).ToString('B')
     }
 }
 
@@ -89,7 +89,10 @@ function Expand-InstallerPayload([string] $InputArchive, [string] $Destination) 
     }
 }
 
-function New-PayloadAuthoring([string] $Payload, [string] $Authoring) {
+function New-PayloadAuthoring {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([string] $Payload, [string] $Authoring)
+    if (!$PSCmdlet.ShouldProcess($Authoring, 'Write the WiX payload manifest')) { return }
     $settings = [Xml.XmlWriterSettings]::new()
     $settings.Indent = $true
     $writer = [Xml.XmlWriter]::Create($Authoring, $settings)
@@ -97,7 +100,7 @@ function New-PayloadAuthoring([string] $Payload, [string] $Authoring) {
     $writeFiles = {
         param([string] $Folder)
         $relative = [IO.Path]::GetRelativePath($Payload, $Folder).Replace('\', '/')
-        $id = New-InstallerIdentity ('TensorLathe.x64.files/' + $relative.ToLowerInvariant())
+        $id = Get-InstallerIdentity ('TensorLathe.x64.files/' + $relative.ToLowerInvariant())
         $identity = $id.ToString('N')
         if ($relative -ne '.') {
             $writer.WriteStartElement('Directory', $ns)
@@ -158,12 +161,15 @@ function New-PayloadAuthoring([string] $Payload, [string] $Authoring) {
     }
 }
 
-function New-TensorLatheMsi([string] $InputArchive, [string] $Destination) {
+function New-TensorLatheMsi {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([string] $InputArchive, [string] $Destination)
+    if (!$PSCmdlet.ShouldProcess($Destination, 'Build the per-user MSI')) { return }
     $payload = Join-Path $workspace 'payload'
     Expand-InstallerPayload $InputArchive $payload
     $main = Get-Item -LiteralPath (Join-Path $payload 'ModelFormatConverter.exe')
     if ($main.VersionInfo.ProductName -cne 'TensorLathe') { throw 'The portable archive does not contain TensorLathe.' }
-    $version = Get-InstallerVersions $main.VersionInfo.ProductVersion
+    $version = Get-InstallerVersion $main.VersionInfo.ProductVersion
     $authoring = Join-Path $workspace 'Payload.wxs'
     New-PayloadAuthoring $payload $authoring
 
@@ -191,13 +197,16 @@ function New-TensorLatheMsi([string] $InputArchive, [string] $Destination) {
     }
 }
 
-function New-TensorLatheSetup([string] $Package, [string] $Destination) {
+function New-TensorLatheSetup {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([string] $Package, [string] $Destination)
+    if (!$PSCmdlet.ShouldProcess($Destination, 'Build the setup executable')) { return }
     if ((Get-MsiProperty $Package 'ProductName') -cne 'TensorLathe' -or
         (Get-MsiProperty $Package 'UpgradeCode') -cne '{D2B940D4-2F0D-45C8-A3F9-46F71953A5FB}' -or
         (Get-MsiProperty $Package 'ALLUSERS')) {
         throw 'The setup EXE requires an official per-user TensorLathe MSI.'
     }
-    $version = Get-InstallerVersions (Get-MsiProperty $Package 'TENSORLATHE_VERSION')
+    $version = Get-InstallerVersion (Get-MsiProperty $Package 'TENSORLATHE_VERSION')
     if ((Get-MsiProperty $Package 'ProductVersion') -cne $version.Msi -or
         (Get-MsiProperty $Package 'ProductCode') -ine $version.ProductCode) {
         throw 'The MSI version or product identity does not match its app version.'
@@ -243,11 +252,13 @@ END
     Enter-VsDevShell -VsInstallPath $visualStudio -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Host
     Push-Location -LiteralPath $workspace
     try {
+        & (Join-Path $PSScriptRoot 'Check-SetupSdk.ps1') -Source $source -Work $workspace
         Invoke-BuildCommand 'rc.exe' @('/nologo', '/fo', 'setup.res', 'setup.rc')
-        Invoke-BuildCommand 'cl.exe' @('/nologo', '/MT', '/O2', '/W4', '/WX', '/analyze', '/guard:cf', '/utf-8',
+        Invoke-BuildCommand 'cl.exe' @('/nologo', '/std:c11', '/MT', '/O2', '/W4', '/WX', '/analyze', '/guard:cf', '/utf-8',
             "/Fe:$Destination", (Join-Path $source 'setup.c'), 'setup.res', '/link',
             '/SUBSYSTEM:WINDOWS', '/MANIFEST:NO', '/DYNAMICBASE', '/NXCOMPAT', '/HIGHENTROPYVA', '/CETCOMPAT',
-            '/Brepro', 'ole32.lib', 'shell32.lib', 'user32.lib')
+            '/Brepro', '/ENTRY:mainCRTStartup', '/DEPENDENTLOADFLAG:0x800',
+            'shlwapi.lib', 'ole32.lib', 'shell32.lib', 'user32.lib')
     } finally {
         Pop-Location
     }

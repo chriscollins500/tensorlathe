@@ -142,5 +142,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        print(str(exc).splitlines()[0][:500], file=sys.stderr)
-        raise SystemExit(2)
+        print((str(exc).splitlines() or ["Invalid checkpoint"])[0][:500], file=sys.stderr)
+        raise SystemExit(2) from exc

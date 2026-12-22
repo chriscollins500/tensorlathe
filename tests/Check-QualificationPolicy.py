@@ -3,10 +3,10 @@
 import argparse
 import gc
 import json
-from pathlib import Path
 import runpy
 import sys
 import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from weakref import WeakSet
@@ -84,10 +84,13 @@ def check_qwen_lifetimes(worker, torch):
     with patch.multiple(worker, release=release, load_model=lambda *args: (Asset("denoiser"), None, None),
                         mapped_weights=lambda *_: ({}, {}), prepare_sampler=sampler):
         result = worker.run_arm(args, worker.PRESETS[args.family], Path("weights"), None, None, sd, torch, api, 100)
-    assert order == ["text", "denoiser", "vae"] and len(encoded_prompts) == 5 and "fixed negative" in encoded_prompts
-    assert len(result["rows"]) == 4 and len(result["timings"]["warm"]) == 3
+    if not (order == ["text", "denoiser", "vae"] and len(encoded_prompts) == 5 and "fixed negative" in encoded_prompts):
+        raise AssertionError
+    if not (len(result["rows"]) == 4 and len(result["timings"]["warm"]) == 3):
+        raise AssertionError
     report = worker.evidence([result, result], worker.qualification_gates(args.family), args.cohort)
-    assert report["qualified"] and [row["split"] for row in report["cases"]].count("holdout") == 3
+    if not (report["qualified"] and [row["split"] for row in report["cases"]].count("holdout") == 3):
+        raise AssertionError
 
 
 def check_qwen_resume_cache(torch):
@@ -112,15 +115,20 @@ def check_qwen_resume_cache(torch):
         temporary.write_bytes(b"interrupted write")
         created = load_or_prepare(path, baseline, "fixed inputs", prompts, prepare, torch, 100)
         resumed = load_or_prepare(path, baseline, "fixed inputs", prompts, prepare, torch, 100)
-        assert len(loads) == 1 and not temporary.exists() and not created["reused"] and resumed["reused"]
-        assert resumed["sha256"] == created["sha256"] and resumed["prompts"] == created["prompts"]
+        if not (len(loads) == 1 and not temporary.exists() and not created["reused"] and resumed["reused"]):
+            raise AssertionError
+        if not (resumed["sha256"] == created["sha256"] and resumed["prompts"] == created["prompts"]):
+            raise AssertionError
         restored, fields = resumed["encoded"][prompts[0]][0]
-        assert torch.equal(embedding, restored) and torch.equal(mask, fields["attention_mask"])
-        assert fields["pooled_output"] is None
+        if not (torch.equal(embedding, restored) and torch.equal(mask, fields["attention_mask"])):
+            raise AssertionError
+        if not (fields["pooled_output"] is None):
+            raise AssertionError
         try:
             load_or_prepare(path, baseline, "different inputs", prompts, prepare, torch, 100)
         except ValueError as error:
-            assert "different inputs" in str(error)
+            if not ("different inputs" in str(error)):
+                raise AssertionError from None
         else:
             raise AssertionError("The Qwen worker accepted conditioning from a different job.")
         baseline.touch()
@@ -128,7 +136,8 @@ def check_qwen_resume_cache(torch):
         try:
             load_or_prepare(path, baseline, "fixed inputs", prompts, prepare, torch, 100)
         except ValueError as error:
-            assert "missing its Qwen conditioning" in str(error) and len(loads) == 1
+            if not ("missing its Qwen conditioning" in str(error) and len(loads) == 1):
+                raise AssertionError from None
         else:
             raise AssertionError("The Qwen worker replaced conditioning for an existing paired baseline.")
 
@@ -140,8 +149,8 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     sys.path[:0] = [str(args.worker_directory or root / "workers"), str(args.site_packages)]
-    import torch
     import gpu_fit
+    import torch
     from gpu_fit import qualification_gates
     from paired_native import CASES, GATES, evidence
 

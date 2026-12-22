@@ -32,10 +32,10 @@ foreach ($directory in $backend, "$backend/source", "$backend/bin", "$vulkanRoot
 }
 $sourceUrl = "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/$revision"
 $nativeUrl = 'https://github.com/ggml-org/llama.cpp/releases/download/b12864/llama-b12864-bin-win-cpu-x64.zip'
-Get-PinnedArchive $sourceArchive $sourceUrl 'e62f4f16e6fc5f87598cf2a6970680bd63e71da24458b9f5db78d4960464af19'
-Get-PinnedArchive $nativeArchive $nativeUrl '758fc7c4e1d1e80e5657367c4327673045972b1d92687c6293889577c01261f0'
-Get-PinnedArchive $vulkanArchive 'https://github.com/ggml-org/llama.cpp/releases/download/b12864/llama-b12864-bin-win-vulkan-x64.zip' `
-    '9d2ceff2e3c27cea02e6ccdacce21519e18487dd72c973d0737c386df7188e85'
+Get-PinnedArchive -Path $sourceArchive -Url $sourceUrl -Expected 'e62f4f16e6fc5f87598cf2a6970680bd63e71da24458b9f5db78d4960464af19'
+Get-PinnedArchive -Path $nativeArchive -Url $nativeUrl -Expected '758fc7c4e1d1e80e5657367c4327673045972b1d92687c6293889577c01261f0'
+Get-PinnedArchive -Path $vulkanArchive -Url 'https://github.com/ggml-org/llama.cpp/releases/download/b12864/llama-b12864-bin-win-vulkan-x64.zip' `
+    -Expected '9d2ceff2e3c27cea02e6ccdacce21519e18487dd72c973d0737c386df7188e85'
 
 $prefix = "llama.cpp-$revision"
 $sources = "$prefix/convert_hf_to_gguf.py", "$prefix/conversion", "$prefix/gguf-py", "$prefix/requirements",
@@ -72,9 +72,8 @@ if (!(Test-Path -LiteralPath $python -PathType Leaf)) {
     & $uv python install 'cpython-3.12.16-windows-x86_64-none' --no-bin --system-certs @cache
     if (!(Test-Path -LiteralPath $python -PathType Leaf)) { throw 'Could not provision the pinned portable CPython interpreter.' }
 }
-$lock = Join-Path $PSScriptRoot 'language-requirements.lock'
-& $uv pip install --python $python --target "$backend/packages" --no-deps --only-binary ':all:' --system-certs @cache -r $lock
-if ($LASTEXITCODE) { throw 'Could not provision the locked language-model dependencies.' }
+. (Join-Path $PSScriptRoot 'BackendPackages.ps1')
+$packages = Get-BackendPackagePath -Backend language -Python $python -CacheDirectory $CacheDirectory
 
 $generateRegistries = @'
 import ast
@@ -84,7 +83,7 @@ import sys
 root = Path(sys.argv[1])
 for source, variable, output in (
     ("source/conversion/__init__.py", "TEXT_MODEL_MAP", "architectures.txt"),
-    ("packages/transformers/models/auto/modeling_auto.py", "MODEL_FOR_CAUSAL_LM_MAPPING_NAMES", "transformers-architectures.txt"),
+    (Path(sys.argv[2]) / "transformers/models/auto/modeling_auto.py", "MODEL_FOR_CAUSAL_LM_MAPPING_NAMES", "transformers-architectures.txt"),
 ):
     module = ast.parse((root / source).read_text(encoding="utf-8"))
     expression = next(
@@ -96,5 +95,5 @@ for source, variable, output in (
     names = names.keys() if isinstance(names, dict) else (name for _, name in names)
     (root / output).write_text("\n".join(sorted(set(names))) + "\n", encoding="utf-8")
 '@
-& $python -I -B -c $generateRegistries $backend
+& $python -I -B -c $generateRegistries $backend $packages
 if ($LASTEXITCODE) { throw 'Could not generate language-model architecture registries.' }

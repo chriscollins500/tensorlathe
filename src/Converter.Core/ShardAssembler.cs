@@ -17,6 +17,7 @@ internal sealed class ShardAssembler : IDisposable
     private readonly List<Journal> _done = [];
     private readonly byte[] _buffer = new byte[4 * 1024 * 1024];
     private readonly string _building;
+    private IncrementalHash? _modelSpec;
 
     internal IReadOnlyList<string> Shards { get; }
     internal IReadOnlyList<SourceFileProof> Proofs => _done.Select(j => j.Source).ToArray();
@@ -48,11 +49,13 @@ internal sealed class ShardAssembler : IDisposable
                 if (!File.Exists(journal)) break;
                 using var saved = BinaryInput.ReadSmallJson(journal);
                 var state = saved.Deserialize<Journal>(ConverterJson.Options);
+                if (n == 0 && state?.Metadata.ContainsKey(ModelSpecHash.Key) == true)
+                    _modelSpec = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 if (state is null || state.Name != Shards[n] || state.Start != cursor || state.Bytes < 0 ||
                     state.Bytes > _output.Length - cursor || state.Tensors.Sum(t => t.Bytes) != state.Bytes ||
                     !_membership[state.Name].SetEquals(state.Tensors.Select(t => t.Name)) ||
                     state.Tensors.Length != _membership[state.Name].Count ||
-                    HashPayload(cursor, state.Bytes, token) != state.PayloadSha256)
+                    HashPayload(cursor, state.Bytes, token, _modelSpec) != state.PayloadSha256)
                     throw new ConversionException("The saved merged payload failed its shard checkpoint.");
                 cursor += state.Bytes;
                 _done.Add(state);
@@ -62,6 +65,7 @@ internal sealed class ShardAssembler : IDisposable
         }
         catch
         {
+            _modelSpec?.Dispose();
             _output.Dispose();
             throw;
         }
@@ -81,6 +85,8 @@ internal sealed class ShardAssembler : IDisposable
             throw new ConversionException($"Shard membership differs from the index for {name}.");
         var sorted = tensors.OrderBy(t => t.Offset).ThenBy(t => t.Bytes).ToArray();
         long start = _output.Position;
+        if (_done.Count == 0 && metadata.ContainsKey(ModelSpecHash.Key))
+            _modelSpec = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var sourceHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         source.Position = 0;
@@ -103,7 +109,7 @@ internal sealed class ShardAssembler : IDisposable
         var state = new Journal(name, start, _output.Position - start, Convert.ToHexStringLower(hash.GetHashAndReset()), proof,
             sorted.Select(t => new TensorSummary(t.Name, t.Dtype, t.Shape, t.Bytes)).ToArray(), metadata);
         _output.Flush(flushToDisk: true);
-        ConversionEngine.WriteJson(JournalPath(_done.Count), state);
+        ConversionEngine.WriteJson(JournalPath(_done.Count), state, CancellationToken.None);
         _done.Add(state);
 
         void Copy(long remaining, bool tensorBytes)
@@ -118,17 +124,24 @@ internal sealed class ShardAssembler : IDisposable
                 {
                     _output.Write(_buffer, 0, count);
                     hash.AppendData(_buffer, 0, count);
+                    _modelSpec?.AppendData(_buffer, 0, count);
                 }
                 remaining -= count;
             }
         }
     }
 
-    internal void FinalizeWeights()
+    internal void FinalizeWeights(CancellationToken token = default)
     {
         if (_done.Count != Shards.Count) throw new ConversionException("The model is missing one or more required shards.");
-        var metadata = _done[0].Metadata.Where(pair => _done.All(j => j.Metadata.GetValueOrDefault(pair.Key) == pair.Value))
-            .OrderBy(p => p.Key, StringComparer.Ordinal).ToDictionary(p => p.Key, p => p.Value);
+        var metadata = _done[0].Metadata.Where(pair => !ModelSpecHash.IsHash(pair.Key) &&
+            _done.All(j => j.Metadata.GetValueOrDefault(pair.Key) == pair.Value)).ToDictionary();
+        // The common case streams the digest with the shard writes (or journal
+        // readback). Only a field first encountered on a later shard needs a scan.
+        if (_done.Any(j => j.Metadata.ContainsKey(ModelSpecHash.Key)))
+            metadata[ModelSpecHash.Key] = "0x" + (_modelSpec is null ? HashPayload(8L + _headerBytes, PayloadBytes, token) :
+                Convert.ToHexStringLower(_modelSpec.GetCurrentHash()));
+        metadata = metadata.OrderBy(p => p.Key, StringComparer.Ordinal).ToDictionary();
         var data = new Dictionary<string, object>();
         if (metadata.Count > 0) data.Add("__metadata__", metadata);
         long offset = 0;
@@ -168,7 +181,7 @@ internal sealed class ShardAssembler : IDisposable
 
     private string JournalPath(int index) => Path.Combine(_workspace, $"shard-{index:D4}.json");
 
-    private string HashPayload(long start, long bytes, CancellationToken token)
+    private string HashPayload(long start, long bytes, CancellationToken token, IncrementalHash? modelSpec = null)
     {
         _output.Position = start;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -178,10 +191,15 @@ internal sealed class ShardAssembler : IDisposable
             int count = _output.Read(_buffer, 0, (int)Math.Min(bytes, _buffer.Length));
             if (count == 0) throw new ConversionException("The merged payload is truncated.");
             hash.AppendData(_buffer, 0, count);
+            modelSpec?.AppendData(_buffer, 0, count);
             bytes -= count;
         }
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
-    public void Dispose() => _output.Dispose();
+    public void Dispose()
+    {
+        _modelSpec?.Dispose();
+        _output.Dispose();
+    }
 }

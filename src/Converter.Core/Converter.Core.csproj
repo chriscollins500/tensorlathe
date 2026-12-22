@@ -7,5 +7,12 @@
     <InternalsVisibleTo Include="Converter.Tests" />
     <PackageReference Include="Silk.NET.Vulkan" Version="2.23.0" />
     <EmbeddedResource Include="Shaders/Fp32Cast.spv" LogicalName="ModelFormatConverter.Fp32Cast.spv" />
+    <EmbeddedResource Include="../../eng/perceptual-calibration/perceptual-policy.json" LogicalName="perceptual-policy.json" />
+    <EmbeddedResource Include="PerceptualEvidence.json" LogicalName="perceptual-evidence.json" />
+    <EmbeddedResource Include="PerceptualSupplement.json" LogicalName="perceptual-supplement.json" />
+    <EmbeddedResource Include="PerceptualComparisons.json" LogicalName="perceptual-comparisons.json" />
+    <EmbeddedResource Include="PerceptualGuarded.json" LogicalName="perceptual-guarded.json" />
+    <EmbeddedResource Include="AudioEvidence.json" LogicalName="audio-evidence.json" />
+    <EmbeddedResource Include="Layouts/SdxlBaseUnet.json" LogicalName="sdxl-base-unet.json" />
   </ItemGroup>
 </Project>

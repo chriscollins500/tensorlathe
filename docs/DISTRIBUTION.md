@@ -36,6 +36,24 @@ The December 11 package review verified the Microsoft author and NuGet.org repos
 | Microsoft.Web.WebView2 `1.0.4370.26` | `1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4` |
 | Microsoft.AspNetCore.OpenApi `10.0.16` | `e5be315869c0094365d8d453ddf8c2e275d23c91ea6e2817ea0898111ae9a2bf` |
 
+## Preparing optional language packages
+
+For Windows x64 with CPython 3.12, run `eng/Prepare-LanguageBackend.ps1` and then `eng/Prepare-DeploymentBackend.ps1`. Each installs binary wheels from a separate SHA-256 lock into `.deps/backend-packages/<backend>-<lock SHA-256>/packages`. A new lock selects a fresh directory. The private build checks the lock, installed versions and package metadata before copying the runtime. The public preview excludes these packages. The original development directories can still be required for reproducing earlier experiments.
+
+Run `tests/Test-BackendPackages.ps1` to exercise the cache checks offline. When updating a lock, verify the hashes for the Windows CPython wheel, run a dependency audit and repeat the tiny multimodal ONNX export. Archive hashes apply to downloads. The metadata check alone cannot prove the integrity of every installed file.
+
+### Optional EXL companion
+
+Retire all Torch 2.9 / CUDA 12.8 EXL packs. Their Torch dependency has six known advisory records, including [PYSEC-2026-2286](https://osv.dev/vulnerability/PYSEC-2026-2286) and [PYSEC-2026-1856](https://osv.dev/vulnerability/PYSEC-2026-1856). Use a clean directory. Roll back to the standalone preview with EXL disabled if needed.
+
+On Windows x64 run `eng/Prepare-LanguageBackend.ps1` and then `eng/Prepare-DeploymentBackend.ps1 -Exl` in PowerShell 7. The build needs Visual Studio x64 C++ tools, a CUDA 13 toolkit with nvcc on PATH or CUDA_PATH, and the project's CPython 3.12 runtime. Reuse the locked packages only in a trusted build workspace.
+
+The current pack builds [EXL2 0.3.2](https://github.com/turboderp-org/exllamav2/releases/tag/v0.3.2) from verified source against [Torch 2.13.0+cu132](https://download.pytorch.org/whl/cu132/torch/). It uses the [CUDA 13.2 SDK archives](https://developer.download.nvidia.com/compute/cuda/redist/redistrib_13.2.0.json) and targets SM 8.0 and 8.6 with PTX. The matched [EXL3 1.7.5](https://github.com/turboderp-org/exllamav3/releases/tag/v1.7.5) includes a hash-checked local change for model widths that require padding. Keep both versions together.
+
+The local verification on December 20, 2026 used MSVC 14.44, nvcc 13.5, and one RTX 3090. Both Quick exports of SmolLM2-135M-Instruct passed format and runtime verification. This smoke test establishes no quality threshold or support for other cards or external loaders. Upstream references were reviewed on that date.
+
+Keep EXL outside the public preview. Before separate distribution, review all redistribution terms, audit the exact lock, run `tests/Check-ExlRuntime.py`, and export and verify both formats on the built package. A package advisory lookup does not cover local C++ or CUDA changes.
+
 ## Earlier local ZIPs
 
 The earlier archives below are local test artifacts. Distribution of those existing archives needs its own component and notice review. The public preview build excludes these runtime bundles, vendor tools, and model assets.

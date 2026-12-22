@@ -1,9 +1,9 @@
 """Check captured phase and branch identity and the phase-aware fitting objective."""
 
 import argparse
-from pathlib import Path
 import runpy
 import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
@@ -15,9 +15,9 @@ def main():
     root = Path(__file__).resolve().parents[1]
     sys.path[:0] = [str(root / "workers"), str(args.site_packages)]
     import torch
+    from convrot_activations import ActivationCapture
     from safetensors import safe_open
     from safetensors.torch import save_file
-    from convrot_activations import ActivationCapture
 
     class Layer(torch.nn.Linear):
         quant_format = "int8_tensorwise"
@@ -41,8 +41,10 @@ def main():
     recorder.close()
     rows = recorder.result()["test.weight"][0]
     labels = recorder.phase_rows()["test.weight"][0]
-    assert set(labels[:, 0].tolist()) == {1, 4, 6} and set(labels[:, 1].tolist()) == {0, 1}
-    assert torch.all(rows[labels[:, 1] == 1] == 11.) and torch.all(rows[labels[:, 1] == 0] == 22.)
+    if not (set(labels[:, 0].tolist()) == {1, 4, 6} and set(labels[:, 1].tolist()) == {0, 1}):
+        raise AssertionError
+    if not (torch.all(rows[labels[:, 1] == 1] == 11.) and torch.all(rows[labels[:, 1] == 0] == 22.)):
+        raise AssertionError
 
     phase = runpy.run_path(str(root / "eng/Refine-ConvRot.py"))["timed_importance"]
     sample = torch.ones((6, 32))
@@ -58,12 +60,15 @@ def main():
         with safe_open(path, framework="pt", device="cpu") as fixture:
             weights, profile = phase(torch, kernel, sample, fixture.get_slice("dense"), fixture.get_slice("codes"),
                                      scales, 16, labels, [1, 4, 6], torch.ones((6, 1)))
-    assert abs(sum(row["relative_weight"] for row in profile) / 3 - 1) < 1e-6
-    assert weights[0].item() < weights[2].item() < weights[4].item()
+    if not (abs(sum(row["relative_weight"] for row in profile) / 3 - 1) < 1e-6):
+        raise AssertionError
+    if not (weights[0].item() < weights[2].item() < weights[4].item()):
+        raise AssertionError
     try:
         phase(torch, kernel, sample, desired, codes, scales, 16, labels[:5], [1, 4, 6], torch.ones((6, 1)))
     except ValueError as error:
-        assert "phase labels" in str(error)
+        if not ("phase labels" in str(error)):
+            raise AssertionError from None
     else:
         raise AssertionError("A mismatched activation phase profile was accepted.")
 
@@ -73,8 +78,10 @@ def main():
     matched = rank(torch, observed, full, labels, [1, 4, 6], 4.0)
     labels[:, 1] = -1
     unknown = rank(torch, observed, full, labels, [1, 4, 6], 4.0)
-    assert matched["guidance_residual_rmse"] == 7 and matched["matched_phases"] == 3
-    assert unknown["guidance_residual_rmse"] is None and unknown["score"] == 1
+    if not (matched["guidance_residual_rmse"] == 7 and matched["matched_phases"] == 3):
+        raise AssertionError
+    if not (unknown["guidance_residual_rmse"] is None and unknown["score"] == 1):
+        raise AssertionError
     print("PASS phase-tagged CFG captures, risk-weighted fitting, and independent branch-score check")
 
 

@@ -1,0 +1,8 @@
+{
+  "cutoffs": null,
+  "kind": "tensorlathe-joint-still-policy-v1",
+  "metricProfile": "tensorlathe-lpips-alex01-flip17-openclip-dreamsim021-v1",
+  "reportSha256": "99187ec984cb08b89327e594999d88579e8580f09a175caeab92ea5105c95e8c",
+  "schemaVersion": 1,
+  "status": "identity-only"
+}

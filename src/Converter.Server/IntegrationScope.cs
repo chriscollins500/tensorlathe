@@ -49,6 +49,7 @@ internal sealed record ServerSettings(bool Stdio, string[] ReadRoots, string Wri
 internal sealed class IntegrationScope
 {
     private const string InternalName = ".mfc-service";
+    private const string PairStagePrefix = ".tensorlathe-pair-";
     private static readonly StringComparison Compare = OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private readonly string[] _roots;
@@ -96,6 +97,22 @@ internal sealed class IntegrationScope
         if (!Directory.Exists(candidate)) throw new ConversionException("The export folder does not exist.");
         return candidate;
     }
+
+    // The pair writer may create one private sibling of the approved destination.
+    // A client cannot name a staging directory as an input, output or parent.
+    internal void PairWrite(string path, string destination)
+    {
+        string approved = Destination(destination);
+        string candidate = Normalize(path);
+        if (candidate.Equals(approved, Compare)) return;
+        if (!IsPairStage(Path.GetFileName(candidate)) ||
+            !string.Equals(Path.GetDirectoryName(candidate), Path.GetDirectoryName(approved), Compare))
+            throw new ScopeException("The temporary pair folder must be beside the approved destination.");
+        RejectExistingLinks(candidate);
+    }
+
+    private static bool IsPairStage(string name) => name.Length == PairStagePrefix.Length + 32 &&
+        name.StartsWith(PairStagePrefix, Compare) && Guid.TryParseExact(name.AsSpan(PairStagePrefix.Length), "N", out _);
 
     internal string RefinementInput(string path, bool baseline)
     {
@@ -163,7 +180,7 @@ internal sealed class IntegrationScope
     private static void EnsurePublicPath(string path)
     {
         if (path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]).Any(segment =>
-            segment.Equals(InternalName, Compare) || segment.StartsWith('.') &&
+            segment.Equals(InternalName, Compare) || IsPairStage(segment) || segment.StartsWith('.') &&
             (segment.EndsWith(".partial", Compare) || segment.EndsWith(".partial.lock", Compare) || segment.EndsWith(".import-partial", Compare))))
             throw new ScopeException("Service state and staged job files are private to the host.");
     }

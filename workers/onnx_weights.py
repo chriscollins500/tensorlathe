@@ -6,7 +6,10 @@ from pathlib import Path
 import numpy as np
 from onnx import AttributeProto, TensorProto, helper, numpy_helper, save_model
 from onnx.external_data_helper import _get_all_tensors
-from onnxruntime.quantization.matmul_nbits_quantizer import DefaultWeightOnlyQuantConfig, DefaultWeightOnlyQuantizer
+from onnxruntime.quantization.matmul_nbits_quantizer import (
+    DefaultWeightOnlyQuantConfig,
+    DefaultWeightOnlyQuantizer,
+)
 
 
 def graph_reads(graph):

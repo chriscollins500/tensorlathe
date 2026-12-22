@@ -2,10 +2,10 @@
 
 import argparse
 import json
-from pathlib import Path
 import re
 import struct
-
+from contextlib import ExitStack
+from pathlib import Path
 
 CONDITIONING = re.compile(r"modulation|(?:img|txt)_mod\.|(?:time|text)_(?:embedding|projection)|t_embedder|"
                           r"^(?:head|cap_embedder|txt_in|byt5_in|time_in|final_layer)\.")
@@ -114,42 +114,74 @@ def choose(args):
                          "best_challenger": ordered[0]["trial"], "trials": ordered})
 
 
+def weight_names(path):
+    if path.stat().st_size > 512 << 10:
+        raise ValueError("The checkpoint weight list exceeds 512 KiB.")
+    weights = path.read_text(encoding="utf-8-sig").splitlines()
+    if not weights or len(set(weights)) != len(weights) or any(not name.endswith(".weight") for name in weights):
+        raise ValueError("Expected distinct, exact checkpoint weight names.")
+    return set(weights)
+
+
 def check_payload(args):
     baseline = args.baseline
     export, = args.candidates
+    selected = None if args.marker_names is None else {
+        name.removesuffix(".weight") + ".comfy_quant" for name in weight_names(args.marker_names)
+    }
+    if (args.original is None) != (args.preserve_names is None):
+        raise ValueError("Supply both the floating-point checkpoint and its preserved weight list.")
+    preserved = set() if args.original is None else weight_names(args.preserve_names)
+    source = {} if args.original is None else header(args.original)
+    removed = {name.removesuffix(".weight") + suffix for name in preserved for suffix in (".comfy_quant", ".weight_scale")}
     original, candidate = header(baseline), header(export)
-    if original.keys() != candidate.keys():
+    if (not preserved <= original.keys() or not preserved <= source.keys() or not removed <= original.keys()
+            or original.keys() - removed != candidate.keys()):
         raise ValueError("The weight-only artifact changed the tensor inventory.")
     marked = 0
     identical_bytes = 0
-    with baseline.open("rb") as ref, export.open("rb") as trial:
+    preserved_bytes = 0
+    with ExitStack() as files:
+        ref = files.enter_context(baseline.open("rb"))
+        trial = files.enter_context(export.open("rb"))
+        dense = files.enter_context(args.original.open("rb")) if preserved else None
         ref_start = 8 + struct.unpack("<Q", ref.read(8))[0]
         trial_start = 8 + struct.unpack("<Q", trial.read(8))[0]
-        for name, entry in original.items():
-            ref.seek(ref_start + entry["data_offsets"][0])
-            other = candidate[name]
+        dense_start = 8 + struct.unpack("<Q", dense.read(8))[0] if dense else 0
+        for name, other in candidate.items():
+            same = dense if name in preserved else ref
+            entry = source[name] if name in preserved else original[name]
+            same.seek((dense_start if name in preserved else ref_start) + entry["data_offsets"][0])
             trial.seek(trial_start + other["data_offsets"][0])
             if name.endswith(".comfy_quant"):
                 if size(entry) > 4096 or size(other) > 4096:
                     raise ValueError(f"Unexpected marker size for {name}.")
                 old = json.loads(ref.read(size(entry)))
                 new = json.loads(trial.read(size(other)))
-                if new.pop("full_precision_matrix_mult", None) is not True or new != old:
+                expected = selected is None or name in selected
+                if expected and (old.get("full_precision_matrix_mult") or
+                                 new.pop("full_precision_matrix_mult", None) is not True):
+                    raise ValueError(f"Expected a new activation precision marker for {name}.")
+                if new != old:
                     raise ValueError(f"Unexpected marker change for {name}.")
-                marked += 1
+                marked += expected
                 continue
             if entry["shape"] != other["shape"] or entry["dtype"] != other["dtype"] or size(entry) != size(other):
                 raise ValueError(f"Unexpected weight layout change for {name}.")
             for start in range(0, size(entry), 8 << 20):
                 count = min(8 << 20, size(entry) - start)
-                a, b = ref.read(count), trial.read(count)
+                a, b = same.read(count), trial.read(count)
                 if len(a) != count or a != b:
                     raise ValueError(f"The stored tensor payload changed for {name}.")
-                identical_bytes += count
-    if not marked or not identical_bytes:
+                if name in preserved:
+                    preserved_bytes += count
+                else:
+                    identical_bytes += count
+    if not marked or not identical_bytes or selected is not None and marked != len(selected):
         raise ValueError("The export did not contain the expected compressed weights and math markers.")
     save_json(args.out, {"family": args.family, "marked_linears": marked,
                          "identical_nonmarker_bytes": identical_bytes,
+                         "preserved_source_tensors": len(preserved), "preserved_source_bytes": preserved_bytes,
                          "file_overhead_bytes": export.stat().st_size - baseline.stat().st_size})
 
 
@@ -159,6 +191,9 @@ def main():
     parser.add_argument("family")
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--candidates", nargs="+", type=Path)
+    parser.add_argument("--marker-names", type=Path, help="Audit only the activation flags for these exact weights.")
+    parser.add_argument("--original", type=Path, help="Original checkpoint for auditing preserved weights.")
+    parser.add_argument("--preserve-names", type=Path, help="Audit these exact weights against the original checkpoint.")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     if args.action == "propose":

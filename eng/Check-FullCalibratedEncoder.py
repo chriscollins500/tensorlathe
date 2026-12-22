@@ -2,10 +2,10 @@
 
 import argparse
 import json
-from pathlib import Path
 import runpy
 import sys
 import time
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workers"))
 from paired_native import comfy_runtime, mapped_weights
@@ -117,7 +117,7 @@ def main():
             expected = torch.nn.functional.linear(activation, value, None if bias is None else bias.float())
             native = backend.Linear(value.shape[1], value.shape[0], bias=bias is not None, device="cpu")
 
-            def error(tensors):
+            def error(tensors, *, native=native, bias=bias, expected=expected, activation=activation):
                 native.load_state_dict(tensors if bias is None else tensors | {"bias": bias.float()})
                 return difference(expected, native(activation))["relative_rmse"]
 

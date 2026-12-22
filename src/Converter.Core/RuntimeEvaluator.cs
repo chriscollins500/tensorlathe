@@ -76,17 +76,17 @@ public static class RuntimeEvaluator
     }
 
     public static Task<ConversionReport> Run(string export, string? baseModel, DevicePreference device,
-        IProgress<ConversionProgress>? progress = null, CancellationToken token = default, Action<string>? authorizeRead = null,
-        bool selection = false, GpuFitOptions? gpuFit = null, bool save = true) =>
-        RunCore(export, baseModel, device, progress, token, authorizeRead, selection, gpuFit, save, null, null);
+        IProgress<ConversionProgress>? progress = null, Action<string>? authorizeRead = null, bool selection = false,
+        GpuFitOptions? gpuFit = null, bool save = true, CancellationToken token = default) =>
+        RunCore(export, baseModel, device, progress, token: token, authorizeRead: authorizeRead, selection: selection, gpuFit: gpuFit, save: save, stagedReport: null, baselineCache: null);
 
     internal static Task<ConversionReport> RunFitCandidate(string export, ConversionReport stagedReport, GpuFitOptions gpuFit,
-        string baselineCache, IProgress<ConversionProgress>? progress, CancellationToken token, Action<string>? authorizeRead) =>
-        RunCore(export, null, DevicePreference.Auto, progress, token, authorizeRead, true, gpuFit, true, stagedReport, baselineCache);
+        string baselineCache, IProgress<ConversionProgress>? progress, Action<string>? authorizeRead, CancellationToken token) =>
+        RunCore(export, null, DevicePreference.Auto, progress, token: token, authorizeRead: authorizeRead, selection: true, gpuFit: gpuFit, save: true, stagedReport: stagedReport, baselineCache: baselineCache);
 
     private static async Task<ConversionReport> RunCore(string export, string? baseModel, DevicePreference device,
-        IProgress<ConversionProgress>? progress, CancellationToken token, Action<string>? authorizeRead, bool selection,
-        GpuFitOptions? gpuFit, bool save, ConversionReport? stagedReport, string? baselineCache)
+        IProgress<ConversionProgress>? progress, Action<string>? authorizeRead, bool selection, GpuFitOptions? gpuFit,
+        bool save, ConversionReport? stagedReport, string? baselineCache, CancellationToken token)
     {
         string directory = Path.GetFullPath(export);
         authorizeRead?.Invoke(directory);
@@ -97,7 +97,7 @@ public static class RuntimeEvaluator
         ConversionEngine.RejectLink(lockPath);
         using var lease = new FileStream(lockPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
             1, FileOptions.DeleteOnClose);
-        var report = stagedReport ?? ConversionEngine.Verify(directory, token, authorizeRead);
+        var report = stagedReport ?? ConversionEngine.Verify(directory, token: token, authorizeRead: authorizeRead);
         if (report.Kind == ArtifactKind.LanguageModel)
         {
             if (gpuFit is not null || baseModel is not null)
@@ -256,7 +256,7 @@ public static class RuntimeEvaluator
                 pending = ["Repeat the destination runtime fidelity comparison with the recorded settings.", .. pending];
             var updated = report with { RuntimeVerified = qualified, RuntimeEvidence = root.Clone(), PendingChecks = pending };
             token.ThrowIfCancellationRequested();
-            if (save) ConversionEngine.WriteJson(reportPath, updated);
+            if (save) ConversionEngine.WriteJson(reportPath, updated, token);
             progress?.Report(new ConversionProgress("Runtime comparison complete", null, 1, 1,
                 qualified ? "The export passed its comparison" : "The export exceeded a fidelity threshold", 1));
             return updated;

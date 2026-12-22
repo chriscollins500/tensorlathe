@@ -5,7 +5,6 @@ import json
 import math
 import os
 
-
 CACHE_NAME = "gpu-fit-conditioning.safetensors"
 LIMIT = 16 << 20
 SCHEMA = "mfc-qwen-conditioning/v1"

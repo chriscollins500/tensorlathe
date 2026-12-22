@@ -2,14 +2,15 @@
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import numpy as np
 import onnx
 import onnxruntime as ort
 import torch
-from transformers import Qwen3VLConfig, Qwen3VLForConditionalGeneration, __version__ as transformers_version
+from transformers import Qwen3VLConfig, Qwen3VLForConditionalGeneration
+from transformers import __version__ as transformers_version
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workers"))
 from onnx_incremental_qwen import IncrementalQwenDecoder, export_cached_decoder
@@ -17,12 +18,12 @@ from onnx_incremental_qwen import IncrementalQwenDecoder, export_cached_decoder
 
 def tiny_model():
     config = Qwen3VLConfig(
-        text_config=dict(vocab_size=48, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
-                         num_attention_heads=4, num_key_value_heads=2, head_dim=8, max_position_embeddings=128,
-                         rope_parameters={"rope_type": "default", "rope_theta": 10000.0, "mrope_section": [2, 1, 1]}),
-        vision_config=dict(hidden_size=32, out_hidden_size=32, intermediate_size=64, num_heads=4,
-                           depth=2, patch_size=2, temporal_patch_size=2, spatial_merge_size=2,
-                           num_position_embeddings=16, deepstack_visual_indexes=[0, 1]),
+        text_config={"vocab_size": 48, "hidden_size": 32, "intermediate_size": 64, "num_hidden_layers": 2,
+                         "num_attention_heads": 4, "num_key_value_heads": 2, "head_dim": 8, "max_position_embeddings": 128,
+                         "rope_parameters": {"rope_type": "default", "rope_theta": 10000.0, "mrope_section": [2, 1, 1]}},
+        vision_config={"hidden_size": 32, "out_hidden_size": 32, "intermediate_size": 64, "num_heads": 4,
+                           "depth": 2, "patch_size": 2, "temporal_patch_size": 2, "spatial_merge_size": 2,
+                           "num_position_embeddings": 16, "deepstack_visual_indexes": [0, 1]},
         image_token_id=40, video_token_id=41, vision_start_token_id=42, vision_end_token_id=43,
     )
     config._attn_implementation = "eager"
@@ -44,7 +45,8 @@ def build_case(name, model, tokens, media=None, pixels=None):
         vision = torch.zeros((0, model.config.text_config.hidden_size), dtype=model.dtype)
         deepstack = torch.zeros((2, 0, model.config.text_config.hidden_size), dtype=model.dtype)
         extra = {}
-    assert vision.shape[0] == int(kind.count_nonzero())
+    if not (vision.shape[0] == int(kind.count_nonzero())):
+        raise AssertionError
     vision = torch.cat((vision.new_zeros((1, vision.shape[-1])), vision))
     deepstack = torch.cat((deepstack.new_zeros((2, 1, vision.shape[-1])), deepstack), dim=1)
     return name, ids, kind, vision, deepstack, extra
@@ -88,31 +90,34 @@ def verify_case(session, decoder, model, case, atol, rtol):
         np.testing.assert_allclose(result, expected, atol=atol, rtol=rtol)
         candidate_token = int(result.argmax())
         source_token = int(expected.argmax())
-        assert candidate_token == source_token, (
-            f"{name} after {ids.shape[1]} tokens: expected token {source_token} "
+        if not (candidate_token == source_token):
+            raise AssertionError(f"{name} after {ids.shape[1]} tokens: expected token {source_token} "
             f"({float(expected[0, source_token]):.8f}), found {candidate_token} "
             f"({float(result[0, candidate_token]):.8f}); source logit for candidate "
             f"{float(expected[0, candidate_token]):.8f}, maximum logit error "
             f"{float(np.max(np.abs(result - expected))):.8f}; empty-cache ONNX "
             f"token {int(whole.argmax())}, cached versus empty-cache logit error "
-            f"{float(np.max(np.abs(result - whole))):.8f}"
-        )
-        assert candidate_token == int(whole.argmax())
+            f"{float(np.max(np.abs(result - whole))):.8f}")
+        if not (candidate_token == int(whole.argmax())):
+            raise AssertionError
         for before, after in zip(cache, next_cache, strict=True):
-            assert after.shape == (1, 2, ids.shape[1], 8)
+            if not (after.shape == (1, 2, ids.shape[1], 8)):
+                raise AssertionError
             np.testing.assert_array_equal(after[:, :, :last, :], before)
         if not continuation:
             prefill = result.copy()
         elif corrupted_cache_difference is None:
             corrupted, *_ = run_step(session, (*step, *(np.zeros_like(value) for value in cache)))
             corrupted_cache_difference = float(np.max(np.abs(result - corrupted)))
-            assert corrupted_cache_difference > 1.0e-4, "The fixture must detect lost cached context."
+            if not (corrupted_cache_difference > 1.0e-4):
+                raise AssertionError("The fixture must detect lost cached context.")
         cache = tuple(next_cache)
         last = ids.shape[1]
         errors.append(float(np.max(np.abs(result - expected))))
         empty_cache_errors.append(float(np.max(np.abs(result - whole))))
         sequence_sizes.append(int(last))
-    assert not extra or int(delta.item()) < 0
+    if not (not extra or int(delta.item()) < 0):
+        raise AssertionError
     return ({"case": name, "total_token_counts": sequence_sizes, "max_absolute_logit_error": max(errors),
              "max_cached_vs_empty_cache_logit_error": max(empty_cache_errors),
              "effect_of_zeroed_cache": corrupted_cache_difference}, prefill)
@@ -141,6 +146,13 @@ def main():
                                         torch.tensor([[0, 1, 2]]), torch.zeros(3, 32, dtype=dtype),
                                         torch.zeros(2, 3, 32, dtype=dtype), *cache), graph)
         onnx.checker.check_model(graph)
+        if args.precision == "fp16":
+            exported = onnx.load(graph)
+            storage = {item.name: item.data_type for item in exported.graph.initializer}
+            if storage.get("head.weight") != onnx.TensorProto.FLOAT16:
+                raise AssertionError("The output projection must retain FP16 storage.")
+            if exported.graph.output[0].type.tensor_type.elem_type != onnx.TensorProto.FLOAT:
+                raise AssertionError("Logits must retain FP32 precision.")
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = opts.inter_op_num_threads = 1
         session = ort.InferenceSession(str(graph), sess_options=opts, providers=["CPUExecutionProvider"])
@@ -157,7 +169,8 @@ def main():
         ]
         results, prefills = zip(*(verify_case(session, decoder, model, case, atol, rtol) for case in cases), strict=True)
         media_difference = float(np.max(np.abs(prefills[2] - prefills[3])))
-        assert media_difference > 1.0e-4, "The reference fixture must distinguish the two images."
+        if not (media_difference > 1.0e-4):
+            raise AssertionError("The reference fixture must distinguish the two images.")
 
     receipt = {"torch": str(torch.__version__), "transformers": transformers_version, "onnx": onnx.__version__,
                "onnx_runtime": ort.__version__, "provider": session.get_providers(), "graph": graph.name,

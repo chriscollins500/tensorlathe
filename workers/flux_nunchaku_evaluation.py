@@ -2,12 +2,13 @@
 
 import argparse
 import gc
-from importlib.metadata import version
 import json
 import os
-from pathlib import Path
 import sys
 import time
+from importlib.metadata import version
+from itertools import pairwise
+from pathlib import Path
 
 os.environ.pop("SSLKEYLOGFILE", None)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -22,9 +23,9 @@ TARGETS = ("attn.to_q", "attn.add_k_proj", "ff.net.0.proj", "ff_context.net.0.pr
 
 
 def reference_model(source, device):
+    import torch
     from accelerate import init_empty_weights
     from diffusers import FluxTransformer2DModel
-    import torch
 
     with source.open("rb") as stream:
         weights = FluxWeights(stream)
@@ -64,9 +65,8 @@ def capture(model, state):
         hooks.append(module.register_forward_pre_hook(record))
 
     for name, module in model.named_modules():
-        if name.startswith("transformer_blocks.") and any(name.endswith("." + target) for target in TARGETS):
-            add(name, module)
-        elif name.startswith("single_transformer_blocks.") and name.endswith(".attn.to_q"):
+        if ((name.startswith("transformer_blocks.") and any(name.endswith("." + target) for target in TARGETS))
+                or (name.startswith("single_transformer_blocks.") and name.endswith(".attn.to_q"))):
             add(name, module)
     if len(hooks) != 19 * len(TARGETS) + 38:
         raise ValueError("The reference module layout did not match the supported calibration sites.")
@@ -89,7 +89,7 @@ def generate(model, embeddings, device, calibration_only=False):
         pooled = embeddings[f"pooled.{i}"].to(device, torch.bfloat16)
         text_ids = torch.zeros(sequence.shape[1], 3, device=device, dtype=torch.bfloat16)
         first = None
-        for sigma, next_sigma in zip(SIGMAS, SIGMAS[1:]):
+        for sigma, next_sigma in pairwise(SIGMAS):
             velocity = model(hidden_states=latent.to(torch.bfloat16), encoder_hidden_states=sequence,
                              pooled_projections=pooled, timestep=torch.tensor([sigma], device=device, dtype=torch.bfloat16),
                              img_ids=rotary_image, txt_ids=text_ids, return_dict=False)[0].float()
@@ -133,9 +133,9 @@ def main():
     if not args.collect and (args.candidate is None or args.vae is None):
         parser.error("Paired evaluation requires the candidate and matching FLUX VAE.")
 
+    import torch
     from safetensors import safe_open
     from safetensors.torch import load_file, save_file
-    import torch
 
     if not torch.cuda.is_available():
         raise ValueError("Nunchaku INT4 evaluation needs an NVIDIA CUDA device.")

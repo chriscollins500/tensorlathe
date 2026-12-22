@@ -81,6 +81,7 @@ export async function verifyRelease(metadata, identity, windowsAsset, fetchApi =
   return {
     tag,
     ...verifyAsset(asset, expected),
+    ...(metadata.signing === 'signpath' && { signing: 'signpath' }),
     ...(metadata.installers && {
       installers: Object.fromEntries(Object.keys(windowsInstallers).map(name => [
         name, verifyAsset(name, metadata.installers[name]),
@@ -97,13 +98,13 @@ function render(template, fields) {
 }
 
 function downloadFields(release, repoUrl) {
-  const arrow = '<span aria-hidden="true">↓</span>';
+  const arrow = '<span aria-hidden="true">â†“</span>';
   if (!release) {
     return {
       heroAction: '<a class="button" href="#downloads">See Windows downloads</a>',
       releaseCard: `<div class="release-card"><h3>Windows preview</h3>
         <p>See GitHub for available downloads and release notes.</p>
-        <a class="button" href="${repoUrl}/releases">View releases <span aria-hidden="true">↗</span></a></div>`,
+        <a class="button" href="${repoUrl}/releases">View releases <span aria-hidden="true">â†—</span></a></div>`,
       signingStatus: 'See the release notes for the signing status of each download.',
     };
   }
@@ -115,7 +116,8 @@ function downloadFields(release, repoUrl) {
   const releaseTag = escapeHtml(release.tag);
   const title = setup ? 'Windows installer' : 'Portable Windows preview';
   const instructions = setup
-    ? 'Run the installer, then open TensorLathe from the Start menu.'
+    ? (release.signing === 'signpath' ? '' : 'This preview is unsigned. Windows may show an unknown publisher warning. ') +
+      'Run the installer, then open TensorLathe from the Start menu.'
     : 'Right-click the downloaded ZIP and choose Extract All. Then open ModelFormatConverter.exe in the extracted folder.';
   const alternatives = msi
     ? `<ul class="release-alternatives"><li><a href="${escapeHtml(msi.downloadUrl)}">${windowsInstallers['TensorLathe-windows-x64.msi']}</a></li>
@@ -129,7 +131,7 @@ function downloadFields(release, repoUrl) {
         ${alternatives}
         <p class="review-note"><a href="${repoUrl}/releases/tag/${releaseTag}">View release notes and checksums</a></p>
       </div>`,
-    signingStatus: setup
+    signingStatus: setup && release.signing === 'signpath'
       ? 'The Windows installers and TensorLathe binaries are signed through SignPath.io, with a certificate from SignPath Foundation.'
       : 'The current preview does not have a Windows signature. GitHub records the build that produced the download. SignPath Foundation signing is pending approval.',
   };

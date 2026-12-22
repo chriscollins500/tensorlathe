@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
@@ -19,6 +20,7 @@ internal sealed class BinaryInput : IDisposable
     internal string[] Paths { get; }
     internal IReadOnlyList<TensorEntry> Tensors { get; }
     internal IReadOnlyDictionary<string, string> Metadata { get; }
+    internal bool HasModelSpecHash { get; private init; }
     internal IReadOnlyList<GgufMetadata> GgufMetadata { get; }
     internal IReadOnlyList<string> Sidecars { get; }
     internal ModelContainer Container { get; }
@@ -31,7 +33,9 @@ internal sealed class BinaryInput : IDisposable
     internal IReadOnlyDictionary<string, HashSet<string>>? RegistryPackingFormats { get; private set; }
     internal IReadOnlyDictionary<string, string>? RegistryCanonicalNames { get; private set; }
     internal bool? RegistryAllowsFp16 { get; private set; }
+    internal bool HasConfiguredRegistry { get; private set; }
     internal string? RegistryNote { get; set; }
+    internal string? RegistryClass { get; private set; }
     internal long Bytes { get; }
     internal bool AlreadyQuantized { get; }
 
@@ -127,9 +131,11 @@ internal sealed class BinaryInput : IDisposable
             var tensors = new List<TensorEntry>();
             var names = new HashSet<string>(StringComparer.Ordinal);
             var sharedMetadata = new Dictionary<string, string>(StringComparer.Ordinal);
+            bool modelSpecHash = false;
             for (int i = 0; i < streams.Count; i++)
             {
                 var shard = ReadSafetensors(streams[i], i);
+                modelSpecHash |= shard.Metadata.ContainsKey(ModelSpecHash.Key);
                 foreach (var tensor in shard.Tensors)
                 {
                     if (!names.Add(tensor.Name) ||
@@ -158,7 +164,7 @@ internal sealed class BinaryInput : IDisposable
             if (authorize is not null)
                 foreach (string sidecar in sidecars) authorize(sidecar);
             return new BinaryInput(path, paths, streams.ToArray(), tensors, sharedMetadata, [],
-                sidecars, ModelContainer.Safetensors, hint, language);
+                sidecars, ModelContainer.Safetensors, hint, language) { HasModelSpecHash = modelSpecHash };
         }
         catch
         {
@@ -175,8 +181,96 @@ internal sealed class BinaryInput : IDisposable
             int.TryParse(name.AsSpan(name.LastIndexOf('-', marker - 1) + 1, marker - name.LastIndexOf('-', marker - 1) - 1), out _);
     }
 
+    // Offline equivalent of a recorded native shape probe. This matches structure only.
+    // Recipes and perceptual evidence still require the actual source and output digests.
+    internal void TryBuiltInPacking()
+    {
+        if (Container != ModelContainer.Safetensors || AlreadyQuantized || HasConfiguredRegistry) return;
+        var unet = Kind switch
+        {
+            ArtifactKind.Unknown or ArtifactKind.DiffusionModel => PortableUnetLayout.Match(Tensors, Architecture),
+            ArtifactKind.Checkpoint => PortableUnetLayout.Checkpoint(Tensors, Metadata, Architecture),
+            _ => null
+        };
+        if (unet is not null)
+        {
+            Architecture = unet.Architecture;
+            if (Kind == ArtifactKind.Unknown) Kind = ArtifactKind.DiffusionModel;
+            RegistryCanonicalNames = unet.Names;
+            RegistryPackingWeights = unet.Weights;
+            RegistryPackingFormats = unet.Formats;
+            RegistryAllowsFp16 = true;
+            RegistryNote = $"Matched the built-in {unet.DisplayName} UNet layout from ComfyUI {unet.Loader}. Your local loader has not been tested.";
+            return;
+        }
+        if (Kind is ArtifactKind.Unknown or ArtifactKind.DiffusionModel &&
+            PortableLinearLayout.Match(Tensors, Metadata, Architecture) is { } matched)
+        {
+            Architecture = matched.Architecture;
+            Kind = ArtifactKind.DiffusionModel;
+            RegistryPackingWeights = matched.Weights;
+            RegistryPackingFormats = matched.Formats;
+            // Stage C keeps the existing portable FP16 storage option. ComfyUI's
+            // declared execution dtypes are more restrictive than file storage.
+            RegistryAllowsFp16 = matched.AllowsFp16 || Architecture == "Stable_Cascade_C";
+            RegistryNote = $"Matched the built-in {matched.DisplayName} layout from ComfyUI 0.48.2. Your local loader has not been tested.";
+            if (Architecture == "Stable_Cascade_C")
+                RegistryNote += " ComfyUI 0.48.2 lists BF16 and FP32 for inference. An FP16 file can require casting.";
+            return;
+        }
+        if (Architecture != "unknown" ||
+            Kind is not (ArtifactKind.Unknown or ArtifactKind.DiffusionModel) || Metadata.Count != 0) return;
+
+        if (NativeDiffusionLayouts.Wan22Weights(Tensors) is { } wan)
+        {
+            Architecture = "wan22_5b";
+            Kind = ArtifactKind.DiffusionModel;
+            RegistryPackingWeights = wan;
+            RegistryPackingFormats = NativeLinearFormats();
+            RegistryAllowsFp16 = true;
+            RegistryNote = "Matched the built-in Wan 2.2 TI2V 5B layout from ComfyUI 0.48.2. Your local loader has not been tested.";
+            return;
+        }
+        if (!NativeDiffusionLayouts.IsAnimaV1(Tensors)) return;
+
+        // ComfyUI 0.48.2, Anima base v1. Embed is a lookup table. Block formats must
+        // also retain the input projection because its dimensions identify this model.
+        var weights = Tensors.Where(t => t.Shape.Length == 2 && t.Name.EndsWith(".weight", StringComparison.Ordinal)
+            && t.Name != "net.llm_adapter.embed.weight").Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        const string projection = "net.x_embedder.proj.1.weight";
+        if (weights.Count != 515 || !weights.Contains(projection)) return;
+        Architecture = "anima";
+        Kind = ArtifactKind.DiffusionModel;
+        RegistryPackingWeights = weights;
+        RegistryPackingFormats = NativeLinearFormats(projection);
+        RegistryAllowsFp16 = true;
+        RegistryNote = "Matched the built-in Anima v1 layout from ComfyUI 0.48.2. Your local loader has not been tested.";
+    }
+
+    // ComfyUI 0.48.2 verified these ten encodings for both exact layouts.
+    // Only Anima infers its dimensions from a projection lost during block packing.
+    private static Dictionary<string, HashSet<string>> NativeLinearFormats(string? projection = null) =>
+        new(StringComparer.Ordinal)
+        {
+            ["float8_e4m3fn"] = [], ["float8_e5m2"] = [], ["int8_tensorwise"] = [],
+            ["convrot_w4a4"] = [], ["asym_w4a8_int8"] = [], ["w3a8_int8"] = [],
+            ["w5a8_int8"] = [], ["w6a8_int8"] = [],
+            ["mxfp8"] = projection is null ? [] : [projection],
+            ["nvfp4"] = projection is null ? [] : [projection],
+        };
+
     internal void AttachRegistryLayout(JsonElement layout)
     {
+        // A live probe takes precedence over any earlier portable match, even
+        // when the configured loader cannot supply a complete set of formats.
+        HasConfiguredRegistry = true;
+        RegistryPackingWeights = null;
+        RegistryPackingFormats = null;
+        RegistryCanonicalNames = null;
+        RegistryClass = null;
+        if (layout.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.String &&
+            model.GetString() is { Length: > 0 and <= 128 } name)
+            RegistryClass = name;
         if (layout.TryGetProperty("canonicalNames", out var names))
         {
             var canonical = names.EnumerateObject().ToDictionary(item => item.Name, item => item.Value.GetString() ?? "",
@@ -217,7 +311,7 @@ internal sealed class BinaryInput : IDisposable
             $"ComfyUI {layout.GetProperty("comfyVersion").GetString()} matched {RegistryPackingWeights.Count} native linear weights.";
     }
 
-    private static IReadOnlyList<string> FindSidecars(string path, bool indexed, List<TensorEntry> tensors)
+    private static string[] FindSidecars(string path, bool indexed, List<TensorEntry> tensors)
     {
         var root = System.IO.Path.GetDirectoryName(path)!;
         var names = new List<string>();
@@ -274,12 +368,37 @@ internal sealed class BinaryInput : IDisposable
         return JsonDocument.Parse(stream, new JsonDocumentOptions { MaxDepth = 24 });
     }
 
-    internal static (List<TensorEntry> Tensors, Dictionary<string, string> Metadata) ReadSafetensors(FileStream stream, int index)
+    // A paired component authorizes just one data file. Never discover an index,
+    // projector, metadata sidecar or executable helper from a neighboring path.
+    internal static BinaryInput OpenTinyComponent(string path, Action<string>? authorize)
+    {
+        authorize?.Invoke(path);
+        if (!path.EndsWith(".safetensors", StringComparison.OrdinalIgnoreCase) || IsNumberedShard(path) ||
+            !File.Exists(path) || (File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new ConversionException("Choose a standalone .safetensors file for each half of the tiny VAE.");
+        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.RandomAccess);
+        try
+        {
+            if (file.Length is < 8 or > 8 * 1024 * 1024)
+                throw new ConversionException("Each tiny VAE component must be a valid file under 8 MiB.");
+            var (tensors, metadata) = ReadSafetensors(file, 0, 256 * 1024);
+            return new BinaryInput(path, [path], [file], tensors, metadata, [], [],
+                ModelContainer.Safetensors, ArtifactKind.Vae);
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
+    }
+
+    internal static (List<TensorEntry> Tensors, Dictionary<string, string> Metadata) ReadSafetensors(FileStream stream, int index,
+        int maxHeaderBytes = MaxHeaderBytes)
     {
         Span<byte> size = stackalloc byte[8];
         ReadExactly(stream.SafeFileHandle, 0, size);
         ulong count = BinaryPrimitives.ReadUInt64LittleEndian(size);
-        if (count < 2 || count > MaxHeaderBytes || count > (ulong)Math.Max(0, stream.Length - 8))
+        if (count < 2 || count > (ulong)maxHeaderBytes || count > (ulong)Math.Max(0, stream.Length - 8))
             throw new ConversionException("Invalid safetensors header length.");
         var bytes = GC.AllocateUninitializedArray<byte>((int)count);
         ReadExactly(stream.SafeFileHandle, 8, bytes);
@@ -379,6 +498,45 @@ internal sealed class BinaryInput : IDisposable
         ReadExactly(_streams[tensor.File].SafeFileHandle, checked(tensor.Offset + displacement), destination);
     }
 
+    // Match PerceptualReview.SourceIdentity. Even a one-shard index identifies a source set.
+    internal bool CanUseSingleFileDigest => Paths.Length == 1 && Paths[0] == Path && Sidecars.Count == 0;
+
+    // Cheap negative filter only. Even an exact sample match always requires the full file hash.
+    internal string CheckpointSample(CancellationToken token)
+    {
+        const int block = 4096;
+        if (!CanUseSingleFileDigest || Bytes < block)
+            throw new ConversionException("Expected a standalone checkpoint for sampling.");
+        Span<byte> data = stackalloc byte[block];
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        for (int i = 0; i < 16; ++i)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadExactly(_streams[0].SafeFileHandle, checked((Bytes - block) * i) / 15, data);
+            hash.AppendData(data);
+        }
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    // Bind inspection to the same authorized open file used for its header.
+    internal string SingleFileDigest() => SingleFileDigest(CancellationToken.None);
+
+    internal string SingleFileDigest(CancellationToken token)
+    {
+        if (!CanUseSingleFileDigest) throw new ConversionException("Expected a standalone file without an index or sidecars.");
+        var stream = _streams[0];
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[1024 * 1024];
+        for (long offset = 0; offset < Bytes; offset += buffer.Length)
+        {
+            token.ThrowIfCancellationRequested();
+            var part = buffer.AsSpan(0, (int)Math.Min(buffer.Length, Bytes - offset));
+            ReadExactly(stream.SafeFileHandle, offset, part);
+            hash.AppendData(part);
+        }
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
     internal Stream HashStream(int file) =>
         new FileStream(Paths[file], FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.SequentialScan);
 
@@ -393,9 +551,14 @@ internal sealed class BinaryInput : IDisposable
         }
     }
 
-    private static string IdentifyArchitecture(IReadOnlyList<TensorEntry> tensors, IReadOnlyDictionary<string, string> meta)
+    internal static string IdentifyArchitecture(IReadOnlyList<TensorEntry> tensors, IReadOnlyDictionary<string, string> meta)
     {
-        if (meta.TryGetValue("general.architecture", out var gguf)) return gguf;
+        if (IsCascadeAutoencoder(tensors)) return "cascade_stage_a_vae";
+        if (IsMiniMaxH3AudioVae(tensors)) return "minimax_h3_audio_vae";
+        // These recipes depend on structural evidence even if a file declares the architecture.
+        if (meta.TryGetValue("general.architecture", out var gguf) && gguf != "cascade_stage_a_vae" &&
+            !gguf.Trim().Equals("minimax_h3_audio_vae", StringComparison.OrdinalIgnoreCase) &&
+            !NativeDiffusionLayouts.IsCascade(gguf) && !gguf.Equals("ace1.5", StringComparison.OrdinalIgnoreCase)) return gguf;
         var names = tensors.Select(t => t.Name).ToArray();
         if (meta.GetValueOrDefault("model_class") == "NunchakuFluxTransformer2dModel" &&
             names.Contains("transformer_blocks.0.qkv_proj.qweight", StringComparer.Ordinal)) return "flux";
@@ -411,6 +574,29 @@ internal sealed class BinaryInput : IDisposable
                 x.Equals("sdxl_base_v1-0", StringComparison.OrdinalIgnoreCase))) return "sdxl";
         if (names.Any(n => n.Contains("model.diffusion_model.", StringComparison.Ordinal))) return "latent_diffusion";
         return "unknown";
+    }
+
+    private static bool IsMiniMaxH3AudioVae(IReadOnlyList<TensorEntry> tensors)
+    {
+        if (tensors.Count != 917 || !tensors.Any(t => t.Name == "pre_block.attn.zero_k_bias" && t.Shape is [2048]) ||
+            tensors.Any(t => t.Dtype is not ("F32" or "F16" or "BF16"))) return false;
+
+        // Match every DAC encoder, BigVGAN decoder, latent statistic and projection name and shape.
+        // Normalize only the signature, since converted copies may keep FP32 activation parameters.
+        var layout = tensors.Select(t => t.Dtype == "F32" ? t : t with { Dtype = "F32" }).ToArray();
+        return NativeDiffusionLayouts.MatchesHeader(layout, 917, "F32",
+            "911a2570eade225b173201fcd8589580f8d6c38047bc8ec81ae82bd4e7ee6e37");
+    }
+
+    private static bool IsCascadeAutoencoder(IReadOnlyList<TensorEntry> tensors)
+    {
+        // Stage A uses a codebook and opposing 1x1 projections instead of encoder/decoder prefixes.
+        long[]? Shape(string name) => tensors.FirstOrDefault(t => t.Name == name)?.Shape;
+        return Shape("vquantizer.codebook.weight") is [> 0, var latent] &&
+            Shape("down_blocks.3.0.weight") is [var encoded, var hidden, 1, 1] && encoded == latent &&
+            Shape("up_blocks.0.0.weight") is [var width, var decoded, 1, 1] && width == hidden && decoded == latent &&
+            Shape("in_block.1.weight") is [var channels, 12, 1, 1] &&
+            Shape("out_block.0.weight") is [12, var output, 1, 1] && output == channels;
     }
 
     private static ArtifactKind IdentifyKind(IReadOnlyList<TensorEntry> tensors, string architecture, ArtifactKind hint)
@@ -432,7 +618,8 @@ internal sealed class BinaryInput : IDisposable
         if (HasModule("controlnet_cond_embedding.") || HasModule("control_model.zero_convs.") ||
             HasModule("controlnet_blocks.") || HasModule("zero_convs.")) return ArtifactKind.ControlNet;
         if (hasDenoiser) return bundle || architecture == "hidream_o1" ? ArtifactKind.Checkpoint : ArtifactKind.DiffusionModel;
-        if (hasEncoder && hasDecoder) return ArtifactKind.Vae;
+        if (hasEncoder && hasDecoder || architecture == "cascade_stage_a_vae" && IsCascadeAutoencoder(tensors))
+            return ArtifactKind.Vae;
         if (HasModule("text_model.encoder.") || HasTensor("encoder.block.0.layer.0.SelfAttention.q.weight") ||
             HasTensor("embed_tokens.weight") && (HasModule("layers.0.self_attn.") || HasModule("encoder.layers.0.")))
             return ArtifactKind.TextEncoder;

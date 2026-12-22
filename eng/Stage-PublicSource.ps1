@@ -13,7 +13,7 @@ if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$') {
 }
 
 $excludeDirectories = @('.git', '.deps', '.scratch', 'bin', 'obj', 'dist', 'node_modules', '__pycache__')
-$extensions = @('.c', '.cjs', '.comp', '.cs', '.csproj', '.css', '.gif', '.html', '.ico', '.jpg', '.js', '.json', '.lock',
+$extensions = @('.c', '.cjs', '.comp', '.cs', '.csproj', '.css', '.gif', '.h', '.html', '.ico', '.jpg', '.js', '.json', '.lock',
     '.manifest', '.md', '.mjs', '.mp4', '.png', '.ps1', '.py', '.svg', '.txt', '.webm', '.webp', '.woff2', '.wxs', '.xml', '.yml', '.yaml')
 $textExtensions = $extensions | Where-Object { $_ -notin '.gif', '.ico', '.jpg', '.mp4', '.png', '.webm', '.webp', '.woff2' }
 $sensitiveText = '(?i)(?:[a-z]:[\\/]users[\\/][^<>\/]+[\\/]|[a-z]:[\\/]codex[\\/]|(?:gh[pousr]_[a-z0-9]{30,}|github_pat_[a-z0-9_]{30,}|hf_[a-z0-9]{24,})|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)'
@@ -38,7 +38,10 @@ while ($pending.Count) {
         foreach ($child in Get-ChildItem -LiteralPath $item.FullName -Force) { $pending.Push($child) }
         continue
     }
-    if ($item.Extension -notin $extensions -and $item.Name -notin '.gitattributes', '.gitignore', '.node-version', 'LICENSE', 'NuGet.Config', 'Directory.Build.props' -and
+    if ($relative -cin 'eng/fidelity-frontier/sd-vae.types', 'eng/fidelity-frontier/stage_a.types') {
+        $pattern = if ($item.Name -ceq 'sd-vae.types') { '^first_stage_model\..*=BF16' } else { '^.*\.(weight|bias|gammas|running_mean|running_var)$=BF16' }
+        if ((Get-Content -LiteralPath $item.FullName -Raw).TrimEnd() -cne $pattern) { throw "Review the BF16 selector before publication: $relative" }
+    } elseif ($item.Extension -notin $extensions -and $item.Name -notin '.gitattributes', '.gitignore', '.node-version', 'LICENSE', 'NuGet.Config', 'Directory.Build.props' -and
         $relative -ne 'src/Converter.Core/Shaders/Fp32Cast.spv') {
         throw "Review the new source file type before publication: $relative"
     }

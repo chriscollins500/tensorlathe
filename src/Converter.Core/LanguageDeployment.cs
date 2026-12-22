@@ -31,7 +31,9 @@ internal static class LanguageDeployment
     }
 
     internal static bool Installed(string root, TargetFormat target) => IsExl(target)
-        ? File.Exists(Path.Combine(Pack(root, "exl"), "packages", target == TargetFormat.Exl2 ? "exllamav2" : "exllamav3", "__init__.py"))
+        ? File.Exists(Path.Combine(Pack(root, "exl"), "packages", "torch-2.13.0+cu132.dist-info", "METADATA"))
+            && File.Exists(Path.Combine(Pack(root, "exl"), "packages", "exllamav2_ext.pyd"))
+            && File.Exists(Path.Combine(Pack(root, "exl"), "packages", target == TargetFormat.Exl2 ? "exllamav2" : "exllamav3", "__init__.py"))
         : File.Exists(Path.Combine(root, "onnx_language.py")) &&
           (target != TargetFormat.OnnxVisionInt8 || File.Exists(Path.Combine(root, "onnx_weights.py"))) &&
           File.Exists(Path.Combine(Pack(root, "onnx"), "packages", "onnxruntime", "__init__.py"));

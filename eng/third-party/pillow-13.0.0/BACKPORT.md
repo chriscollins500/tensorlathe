@@ -1,0 +1,7 @@
+# Pillow 13.0.0 for Windows x64
+
+The six source files and Pillow license come from the [13.0.0 source distribution](https://pypi.org/project/pillow/13.0.0/#files), SHA-256 cdcd1ba258178f7356d74170c9a81ba4eab6a5d55748bc402a5a2a6fe6be3510. Arrow.h carries the Apache 2.0 license.
+
+TensorLathe applies the two integer operation changes in [upstream change 10641](https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08) to src/_imagingmath.c for [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). Reviewed 2026-12-22. The original source file hashes to ec159e5f604c49120db05879aecb50bf18e69a9ec71e1d765fb2315cfe5712a9.
+
+The two pixel writers also explicitly convert their result to the existing destination type to keep MSVC narrowing checks enabled. Windows dependency preparation rebuilds this extension against CPython 3.12 x64 before publishing the language cache. Run eng/Prepare-LanguageBackend.ps1 with Visual Studio x64 C++ build tools and the Windows SDK installed. An older cache cannot satisfy the new lock. Each cache lookup checks the extension against the build receipt. Packaging repeats the arithmetic tests on the copied files. The upstream wheel remains pinned. Version-based auditing will continue to flag 13.0.0 until a fixed wheel replaces this backport. Keep the audit enabled. Remove this build step only after the upstream wheel passes the same regression tests.

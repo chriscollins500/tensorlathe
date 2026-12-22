@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)] [string] $Archive,
     [string] $ReportPath,
+    [string] $PerceptualPolicy,
     [switch] $Desktop,
     [switch] $Gpu
 )
@@ -16,6 +17,43 @@ $extracted = Join-Path $scratch 'package'
 function Invoke-Checked([string] $Executable, [string[]] $Arguments) {
     & $Executable @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Executable failed with exit code $LASTEXITCODE." }
+}
+
+# The restart test deliberately needs a large conversion. Retain its receipt, but
+# avoid accumulating 768 MiB of zero-filled tensors with every successful check.
+function Remove-ResumeFixture {
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+    $case = Join-Path $scratch 'api'
+    if (!$PSCmdlet.ShouldProcess($case, 'Remove verified restart fixture tensors')) { return }
+    $receipt = Get-Content -LiteralPath (Join-Path $case 'exports/after-restart/report.json') -Raw | ConvertFrom-Json
+    $expected = [ordered]@{
+        'inputs/pause-input.safetensors' = 'bb1bce07cdba72859ae217ec8be81f99692d5e200d52fafad90b3b1c308041a7'
+        'exports/after-restart/model.safetensors' = 'd4bb515eb68cdfdccde9cc6d8b66e7b8bdcf3cb8aeb2ed90ce4888319831bf55'
+    }
+    if (!$receipt.formatVerified -or $receipt.sources.Count -ne 1 -or
+        $receipt.sources[0].sha256 -ne $expected['inputs/pause-input.safetensors'] -or
+        $receipt.artifactSha256 -ne $expected['exports/after-restart/model.safetensors']) {
+        Write-Warning 'Restart fixture changed. Keeping the files for inspection.'
+        return
+    }
+    foreach ($relative in $expected.Keys) {
+        $path = [IO.Path]::GetFullPath((Join-Path $case $relative))
+        $item = Get-Item -LiteralPath $path
+        if ($item.FullName -ne $path -or $item.LinkType -or $item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Linked restart fixture. Review the isolated test folder.'
+        }
+        for ($parent = $item.Directory; $parent; $parent = $parent.Parent) {
+            if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked test directory.' }
+        }
+        $stream = [IO.File]::Open($path, 'Open', 'Read', 'None')
+        try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
+        finally { $stream.Dispose() }
+        if ($hash -ne $expected[$relative]) { throw 'Restart fixture changed after verification.' }
+        Remove-Item -LiteralPath $path
+        if (Test-Path -LiteralPath $path) { throw 'Could not remove verified test fixture.' }
+    }
+    Write-Information -InformationAction Continue 'PASS released restart-test tensors and retained the verification report'
 }
 
 function Assert-PortableExecutable([string] $Path, [bool] $Managed) {
@@ -71,17 +109,17 @@ function Write-TensorFixture([string] $Path) {
 }
 
 function Confirm-DesktopLaunch([string] $Executable, [string] $Fixture) {
-    $profile = Join-Path $scratch 'profile'
+    $testProfile = Join-Path $scratch 'profile'
     $previous = $env:MFC_PROFILE_DIRECTORY
     $launch = [Diagnostics.ProcessStartInfo]::new($Executable)
     $launch.ArgumentList.Add($Fixture)
     $launch.UseShellExecute = $false
     $launch.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
     try {
-        $env:MFC_PROFILE_DIRECTORY = $profile
+        $env:MFC_PROFILE_DIRECTORY = $testProfile
         $process = [Diagnostics.Process]::Start($launch)
         try {
-            $state = Join-Path $profile 'workspace.json'
+            $state = Join-Path $testProfile 'workspace.json'
             $deadline = [DateTime]::UtcNow.AddSeconds(45)
             do {
                 if ($process.HasExited) { throw "The packaged desktop exited with code $($process.ExitCode)." }
@@ -118,6 +156,7 @@ try {
                       'cli/ModelFormatConverter.Cli.exe','server/ModelFormatConverter.Server.exe') {
         if ($name -cnotin $entries) { throw "The public preview is missing $name." }
     }
+    & (Join-Path $PSScriptRoot 'Test-PreviewGuide.ps1') -Zip $zip
     foreach ($compatibilityHelper in $compatibilityHelpers) {
         $helpers = @($zip.Entries | Where-Object { $_.FullName -ceq $compatibilityHelper })
         if ($helpers.Count -ne 1) { throw "Expected exactly one $compatibilityHelper in the public preview." }
@@ -146,7 +185,7 @@ foreach ($entrypoint in $desktopExe, $cli, $server) {
     Assert-PortableExecutable ([IO.Path]::ChangeExtension($entrypoint, '.dll')) $true
     Assert-PortableExecutable (Join-Path (Split-Path -Parent $entrypoint) 'Converter.Core.dll') $true
 }
-Write-Host 'PASS archive contents, first-party product metadata, and build-path checks'
+Write-Information -InformationAction Continue 'PASS archive contents, first-party product metadata, and build-path checks'
 
 $fixture = Join-Path $scratch 'flux-fixture.safetensors'
 Write-TensorFixture $fixture
@@ -155,6 +194,7 @@ $envOverrides = @(Get-ChildItem Env: | Where-Object {
 })
 foreach ($override in $envOverrides) { [Environment]::SetEnvironmentVariable($override.Name, $null, 'Process') }
 $casts = @()
+$perceptualSmoke = $null
 try {
     foreach ($case in @(@{ Target = 'fp16'; Artifact = 'model.safetensors'; Dtype = 'F16' },
                        @{ Target = 'q8_0'; Artifact = 'model.gguf'; Dtype = 'Q8_0' })) {
@@ -172,7 +212,70 @@ try {
         }
         $casts += [ordered]@{ format = $case.Target; sha256 = $artifactDigest }
     }
-    Write-Host 'PASS packaged CLI FP16 and GGUF Q8_0 exports'
+    Write-Information -InformationAction Continue 'PASS packaged CLI FP16 and GGUF Q8_0 exports'
+
+    $policyFile = Join-Path $extracted 'cli/perceptual-policy.json'
+    if ($PerceptualPolicy) {
+        if (!(Test-Path -LiteralPath $policyFile -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $policyFile).Hash -cne (Get-FileHash -LiteralPath $PerceptualPolicy).Hash) {
+            throw 'The Windows package does not contain the expected perceptual policy.'
+        }
+    }
+    if (Test-Path -LiteralPath $policyFile -PathType Leaf) {
+        $export = Join-Path $scratch 'fp16'
+        $conversion = Get-Content -LiteralPath (Join-Path $export 'report.json') -Raw | ConvertFrom-Json
+        $policy = Get-Content -LiteralPath $policyFile -Raw | ConvertFrom-Json
+        $builtIn = & $cli verify-perceptual $export | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 4 -or $builtIn.status -cne 'no-matching-evidence' -or
+            $conversion.perceptual.status -cne $builtIn.status -or $conversion.perceptual.tested -ne 0 -or
+            $conversion.perceptual.evidenceSha256 -cne $builtIn.receiptSha256 -or
+            $builtIn.policySha256 -cne (Get-FileHash -LiteralPath $policyFile).Hash.ToLowerInvariant()) {
+            throw 'A new source/export pair must have no built-in pass and identify the same embedded evidence as verify.'
+        }
+        $fixtureScores = Join-Path $scratch 'perceptual-fixture.json'
+        $fixtureDigest = '1' * 64
+        $fixtureDocument = @{
+            schemaVersion = 1
+            kind = 'tensorlathe-joint-still-scores-v1'
+            metricProfile = $policy.metricProfile
+            pairs = @(@{
+                family = 'test-fixture'
+                scene = 'exact'
+                sourceArtifactSha256 = $conversion.sources[0].sha256
+                candidateArtifactSha256 = $conversion.artifactSha256
+                sourceSha256 = $fixtureDigest
+                candidateSha256 = $fixtureDigest
+                lpips = 0
+                flipP99 = 0
+                dreamsim = 0
+            })
+        }
+        $fixtureDocument | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $fixtureScores -Encoding utf8
+        $joint = Invoke-Checked $cli @('verify-perceptual', $export, '--receipt', $fixtureScores) | ConvertFrom-Json
+        $expectedPolicyHash = (Get-FileHash -LiteralPath $policyFile).Hash.ToLowerInvariant()
+        if ($joint.status -cne 'passed-tested-cases' -or $joint.policyStatus -cne $policy.status -or
+            $joint.policySha256 -cne $expectedPolicyHash -or $joint.cases[0].status -cne 'recorded-pixel-identical') {
+            throw 'The packaged CLI did not apply the exact embedded perceptual policy file.'
+        }
+        $fixtureDocument.pairs[0].candidateSha256 = '2' * 64
+        $eligible = $policy.status -ceq 'qualified'
+        if ($eligible) {
+            foreach ($metric in 'lpips', 'flipP99', 'dreamsim') {
+                $fixtureDocument.pairs[0][$metric] = $policy.cutoffs.$metric
+            }
+        }
+        $fixtureDocument | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $fixtureScores -Encoding utf8
+        $changed = & $cli verify-perceptual $export --receipt $fixtureScores | ConvertFrom-Json
+        $expectedExit = if ($eligible) { 0 } else { 3 }
+        $expectedStatus = if ($eligible) { 'joint-metrics-passed' } else { 'review-required' }
+        if ($LASTEXITCODE -ne $expectedExit -or $changed.cases[0].status -cne $expectedStatus) {
+            throw 'The packaged CLI did not enforce the perceptual decision at the exact boundary.'
+        }
+        $perceptualSmoke = @{ result = $joint.status; nonidentical = $expectedStatus; builtIn = $builtIn.status
+                              catalogSha256 = $builtIn.receiptSha256
+                              policy = $joint.policyStatus; sha256 = $expectedPolicyHash }
+        Write-Information -InformationAction Continue 'PASS packaged perceptual policy and digest-bound imported score verification'
+    }
 
     $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
     $localSource = Join-Path $root '.deps/nuget-local'
@@ -193,7 +296,7 @@ try {
     }
     if ($Desktop) {
         Confirm-DesktopLaunch $desktopExe $fixture
-        Write-Host 'PASS packaged desktop loaded a checkpoint in an isolated WebView2 profile'
+        Write-Information -InformationAction Continue 'PASS packaged desktop loaded a checkpoint in an isolated WebView2 profile'
     }
     $hardware = if ($Gpu) {
         $hardwareOutput = Join-Path $scratch 'hardware'
@@ -204,6 +307,7 @@ try {
     foreach ($override in $envOverrides) { [Environment]::SetEnvironmentVariable($override.Name, $override.Value, 'Process') }
 }
 
+Remove-ResumeFixture
 $summary = [ordered]@{
     archive = [IO.Path]::GetFileName($archivePath)
     bytes = (Get-Item -LiteralPath $archivePath).Length
@@ -216,6 +320,7 @@ $summary = [ordered]@{
     desktop = if ($Desktop) { 'passed' } else { 'skipped' }
     explorer = if ($Desktop) { 'passed' } else { 'skipped' }
     exports = $casts
+    perceptual = $perceptualSmoke
     hardware = if ($Gpu) { @($hardware.casts) } else { @() }
 }
 $json = $summary | ConvertTo-Json -Depth 8

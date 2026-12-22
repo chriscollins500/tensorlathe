@@ -66,6 +66,8 @@ test('requires both installer digests and matching public release assets', async
   const out = join(fixture, 'site');
   await buildSite({ out, repository: project.repository, releaseFile });
   const html = await readFile(join(out, 'index.html'), 'utf8');
+  assert.match(html, /This preview is unsigned/);
+  assert.doesNotMatch(html, /are signed through SignPath/);
   assert.match(html, /TensorLathe-windows-x64-setup\.exe">Download setup EXE/);
   assert.match(html, /TensorLathe-windows-x64\.msi">Windows Installer \(MSI\)/);
   assert.match(html, /TensorLathe-windows-x64\.zip">Portable ZIP/);

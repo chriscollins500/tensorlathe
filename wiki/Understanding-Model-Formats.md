@@ -31,6 +31,8 @@ For a simple FP32-to-FP16 conversion, eligible weights can use about half the st
 
 ## Choose by the app that will open the file
 
+If your build offers **Only convert without rounding** under **Manual → BF16**, you can use it to save space while keeping every stored weight value. TensorLathe leaves a whole group of weights in FP32 when changing even one of them would require rounding. Your program must accept mixed precision. Some models have no space to save this way.
+
 1. Find out which model family and format your loader supports.
 2. Open the original model in TensorLathe and see which options are available for that source.
 3. Start with a less aggressive change when matching the original output matters.

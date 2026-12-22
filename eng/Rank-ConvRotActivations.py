@@ -4,8 +4,8 @@ import argparse
 import hashlib
 import json
 import math
-from pathlib import Path
 import sys
+from pathlib import Path
 
 
 def rms(torch, values):
@@ -78,8 +78,8 @@ def main():
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cuda")
     args = parser.parse_args()
     sys.path.insert(0, str(args.site_packages.resolve(strict=True)))
-    import torch
     import comfy_kitchen as kitchen
+    import torch
     from safetensors import safe_open
 
     receipt = json.loads((args.baseline / "report.json").read_text(encoding="utf-8-sig"))

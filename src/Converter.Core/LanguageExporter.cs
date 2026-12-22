@@ -30,21 +30,21 @@ internal static class LanguageExporter
         (target == TargetFormat.Auto || FormatLabels.IsGguf(target) || Folder(target));
 
     private static bool Folder(TargetFormat target) => Hf(target) || LanguageDeployment.Handles(target);
-    private static bool Hf(TargetFormat target) => target is TargetFormat.Int8 or TargetFormat.Nf4 or TargetFormat.BnbFp4 or TargetFormat.ScaledFp8 ||
+    private static bool Hf(TargetFormat target) => target is TargetFormat.Int8Tensorwise or TargetFormat.Nf4 or TargetFormat.BnbFp4 or TargetFormat.ScaledFp8 ||
         AutoRound(target);
     internal static bool AutoRound(TargetFormat target) => target is TargetFormat.GptqInt4 or TargetFormat.AwqInt4 or TargetFormat.AutoRoundInt4;
     private static bool UnpackedGguf(TargetFormat target) => target is TargetFormat.GgufF16 or TargetFormat.GgufBF16;
     internal static bool SupportsCalibration(TargetFormat target) => AutoRound(target) || target == TargetFormat.Auto ||
         FormatLabels.IsGguf(target) && !UnpackedGguf(target);
-    private static bool ImportanceRequired(TargetFormat target) => target is TargetFormat.IQ1_S or TargetFormat.IQ1_M or
-        TargetFormat.IQ2_XXS or TargetFormat.IQ2_XS or TargetFormat.IQ2_S or TargetFormat.IQ2_M or TargetFormat.IQ3_XXS or
-        TargetFormat.IQ3_XS or TargetFormat.Q2_K_S or TargetFormat.Auto;
+    private static bool ImportanceRequired(TargetFormat target) => target is TargetFormat.GgufIQ1S or TargetFormat.GgufIQ1M or
+        TargetFormat.GgufIQ2XXS or TargetFormat.GgufIQ2XS or TargetFormat.GgufIQ2S or TargetFormat.GgufIQ2M or TargetFormat.GgufIQ3XXS or
+        TargetFormat.GgufIQ3XS or TargetFormat.GgufQ2KS or TargetFormat.Auto;
 
     internal static TargetOption Option(BinaryInput input, TargetFormat target)
     {
         string label = Hf(target) ? target switch
         {
-            TargetFormat.Int8 => "INT8 (LLM.int8)",
+            TargetFormat.Int8Tensorwise => "INT8 (LLM.int8)",
             TargetFormat.ScaledFp8 => "FP8 E4M3 (Transformers fine-grained)",
             _ => FormatLabels.Label(target)
         } : target == TargetFormat.Auto ? "Fit a GGUF size budget" : FormatLabels.Label(target);
@@ -110,14 +110,14 @@ internal static class LanguageExporter
             TargetFormat.OnnxInt8 => 10,
             TargetFormat.OnnxVisionInt8 => 9,
             TargetFormat.Exl2 or TargetFormat.Exl3 => 6.5,
-            TargetFormat.Int8 or TargetFormat.ScaledFp8 or TargetFormat.Q8_0 => 8.5,
-            TargetFormat.Q6_K => 6.75,
-            TargetFormat.Q5_0 or TargetFormat.Q5_1 or TargetFormat.Q5_K or TargetFormat.Q5_K_S or TargetFormat.Q5_K_M => 5.75,
-            TargetFormat.Q3_K or TargetFormat.Q3_K_S or TargetFormat.Q3_K_M or TargetFormat.Q3_K_L or
-                TargetFormat.IQ3_XXS or TargetFormat.IQ3_XS or TargetFormat.IQ3_S or TargetFormat.IQ3_M => 3.7,
-            TargetFormat.Q2_K or TargetFormat.Q2_K_S or TargetFormat.Q2_0 or TargetFormat.IQ2_XXS or
-                TargetFormat.IQ2_XS or TargetFormat.IQ2_S or TargetFormat.IQ2_M => 2.8,
-            TargetFormat.Q1_0 or TargetFormat.IQ1_S or TargetFormat.IQ1_M or TargetFormat.TQ1_0 or TargetFormat.TQ2_0 => 2.1,
+            TargetFormat.Int8Tensorwise or TargetFormat.ScaledFp8 or TargetFormat.GgufQ80 => 8.5,
+            TargetFormat.GgufQ6K => 6.75,
+            TargetFormat.GgufQ50 or TargetFormat.GgufQ51 or TargetFormat.GgufQ5K or TargetFormat.GgufQ5KS or TargetFormat.GgufQ5KM => 5.75,
+            TargetFormat.GgufQ3K or TargetFormat.GgufQ3KS or TargetFormat.GgufQ3KM or TargetFormat.GgufQ3KL or
+                TargetFormat.GgufIQ3XXS or TargetFormat.GgufIQ3XS or TargetFormat.GgufIQ3S or TargetFormat.GgufIQ3M => 3.7,
+            TargetFormat.GgufQ2K or TargetFormat.GgufQ2KS or TargetFormat.GgufQ20 or TargetFormat.GgufIQ2XXS or
+                TargetFormat.GgufIQ2XS or TargetFormat.GgufIQ2S or TargetFormat.GgufIQ2M => 2.8,
+            TargetFormat.GgufQ10 or TargetFormat.GgufIQ1S or TargetFormat.GgufIQ1M or TargetFormat.GgufTQ10 or TargetFormat.GgufTQ20 => 2.1,
             _ => 4.75
         };
         bool keepVision = input.LanguageMultimodal && !Hf(target);
@@ -192,7 +192,7 @@ internal static class LanguageExporter
         (ImportanceRequired(request.Target) || request.LanguageCalibration is not null || request.Depth is SearchDepth.Thorough or SearchDepth.Fidelity);
 
     internal static ConversionReport Run(BinaryInput input, ConversionRequest request, bool resume, IProgress<ConversionProgress>? progress,
-        CancellationToken token, long started, Action<string>? authorizeRead)
+        long started, Action<string>? authorizeRead, CancellationToken token)
     {
         var plan = Plan(input, request);
         bool deployment = LanguageDeployment.Handles(request.Target);
@@ -252,7 +252,7 @@ internal static class LanguageExporter
         CheckStage(stage, request.Target);
         if (File.Exists(reportFile))
         {
-            var complete = ConversionEngine.Verify(stage, token);
+            var complete = ConversionEngine.Verify(stage, token: token);
             if (complete.RecipeSha256 != recipe || !complete.Sources.SequenceEqual(sources))
                 throw new ConversionException("The completed language export belongs to a different source or recipe.");
             CleanWork();
@@ -271,13 +271,13 @@ internal static class LanguageExporter
         {
             if (Directory.EnumerateFileSystemEntries(stage).Any(path => path != journal + ".new"))
                 throw new ConversionException("The language stage has no verified source record.");
-            ConversionEngine.WriteJson(journal, state);
+            ConversionEngine.WriteJson(journal, state, token);
         }
         long retained = state.BaselineSha256 is not null && File.Exists(referenceFile) ? new FileInfo(referenceFile).Length : 0;
         if (ConversionEngine.Available(request.Destination) < Math.Max(plan.OutputBytes, plan.StagingBytes!.Value - retained))
             throw new ConversionException("There is insufficient free space for this language-model staging plan.");
         if (request.LanguageCalibration is { } calibration)
-            StageFile(sources.Single(proof => proof.File == calibration), corpus, token, weight: false);
+            StageFile(sources.Single(proof => proof.File == calibration), corpus, token: token, weight: false);
 
         long peak = 0;
         float? sourcePerplexity = null;
@@ -339,7 +339,7 @@ internal static class LanguageExporter
                 projector = stagedProjector;
                 if (input.Container == ModelContainer.Gguf)
                     StageFile(sources.Single(proof => Path.GetFileName(proof.File) == LanguageAssets.ProjectorName),
-                        projector, token, weight: false);
+                        projector, token: token, weight: false);
                 else if (state.ProjectorSha256 is null || !File.Exists(projector) ||
                     ConversionEngine.HashFile(projector, token) != state.ProjectorSha256)
                 {
@@ -348,7 +348,7 @@ internal static class LanguageExporter
                     RunWorker("projector", view, ["--output", projector, "--encoding", "f16"], "Exporting the vision encoder and projector");
                     LanguageAssets.VerifyProjector(projector);
                     state = state with { ProjectorSha256 = ConversionEngine.HashFile(projector, token) };
-                    ConversionEngine.WriteJson(journal, state);
+                    ConversionEngine.WriteJson(journal, state, CancellationToken.None);
                 }
                 LanguageAssets.VerifyProjector(projector);
                 projectorBytes = new FileInfo(projector).Length;
@@ -367,7 +367,7 @@ internal static class LanguageExporter
                     RunWorker("translate", view, ["--output", reference, "--encoding", precision], "Writing the canonical language GGUF");
                     CheckGguf(reference);
                     state = state with { BaselineSha256 = ConversionEngine.HashFile(reference, token) };
-                    ConversionEngine.WriteJson(journal, state);
+                    ConversionEngine.WriteJson(journal, state, CancellationToken.None);
                 }
             }
             if (UnpackedGguf(request.Target)) selected = new(reference, new FileInfo(reference).Length, CheckGguf(reference), null, "canonical");
@@ -441,7 +441,7 @@ internal static class LanguageExporter
                 [input.LanguageMultimodal ? "The runtime encoded an image and generated a response." :
                     "The runtime executed a text-generation smoke check. Task-specific fidelity requires a matched evaluation."],
             [], RuntimeEvidence: evidence, OutputCompanions: companions, ArtifactFileBytes: projectorBytes > 0 || deployment ? selected.Bytes : null);
-        ConversionEngine.WriteJson(reportFile, receipt);
+        ConversionEngine.WriteJson(reportFile, receipt, CancellationToken.None);
         CleanWork();
         Directory.Move(stage, request.Destination);
         progress?.Report(new("Complete", null, totalBytes, totalBytes, "Verified language export saved", 1));
@@ -454,7 +454,7 @@ internal static class LanguageExporter
             Directory.CreateDirectory(view);
             CheckDirectory(view, name => inputs.Any(file => file.Name == name) ||
                 name is "model.safetensors.index.json" or "model.safetensors.index.json.new");
-            foreach (var file in inputs) StageFile(file.Proof, Path.Combine(view, file.Name), token, file.Weight);
+            foreach (var file in inputs) StageFile(file.Proof, Path.Combine(view, file.Name), token: token, weight: file.Weight);
             if (input.Paths.Length > 1)
             {
                 var names = inputs.Where(file => file.Weight).Select(file => file.Name).ToArray();
@@ -462,7 +462,7 @@ internal static class LanguageExporter
                 {
                     metadata = new { total_size = input.Tensors.Sum(tensor => tensor.Bytes) },
                     weight_map = input.Tensors.ToDictionary(tensor => tensor.Name, tensor => names[tensor.File], StringComparer.Ordinal)
-                });
+                }, token);
             }
             inputPrepared = true;
         }
@@ -513,13 +513,13 @@ internal static class LanguageExporter
 
     private static string HfName(TargetFormat target) => target switch
     {
-        TargetFormat.Int8 => "int8", TargetFormat.Nf4 => "nf4", TargetFormat.BnbFp4 => "fp4",
+        TargetFormat.Int8Tensorwise => "int8", TargetFormat.Nf4 => "nf4", TargetFormat.BnbFp4 => "fp4",
         TargetFormat.GptqInt4 => "auto_gptq", TargetFormat.AwqInt4 => "auto_awq", TargetFormat.AutoRoundInt4 => "auto_round", _ => "fp8"
     };
 
     private static string QuantName(TargetFormat target) => target switch
     {
-        TargetFormat.Auto => "Q4_K_M", TargetFormat.MxFp4Gguf => "MXFP4_MOE", _ => target.ToString()
+        TargetFormat.Auto => "Q4_K_M", TargetFormat.MxFp4Gguf => "MXFP4_MOE", _ => target.WireName()
     };
 
     private static long CheckGguf(string file)
@@ -578,7 +578,7 @@ internal static class LanguageExporter
         {
             string reportPath = Path.Combine(directory, "report.json");
             ConversionEngine.RejectLink(reportPath + ".new");
-            ConversionEngine.WriteJson(reportPath, result);
+            ConversionEngine.WriteJson(reportPath, result, token);
         }
         progress?.Report(new("Complete", null, report.OutputBytes, report.OutputBytes, "Generation passed", 1));
         return result;
@@ -612,7 +612,25 @@ internal static class LanguageExporter
                     .Select(path => new InputFile(Path.GetFileName(path), byPath[path], false))];
     }
 
-    private static void StageFile(SourceFileProof proof, string target, CancellationToken token, bool weight)
+    internal static void StageFile(SourceFileProof proof, string target, bool weight, CancellationToken token)
+    {
+        for (int retry = 0; ; retry++)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                PrepareInput(proof, target, token: token, weight: weight);
+                return;
+            }
+            catch (IOException error) when (OperatingSystem.IsWindows() && retry < 6 &&
+                error.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021))
+            {
+                if (token.WaitHandle.WaitOne(25 << retry)) token.ThrowIfCancellationRequested();
+            }
+        }
+    }
+
+    private static void PrepareInput(SourceFileProof proof, string target, bool weight, CancellationToken token)
     {
         ConversionEngine.RejectLink(proof.File);
         ConversionEngine.RejectLink(target);
