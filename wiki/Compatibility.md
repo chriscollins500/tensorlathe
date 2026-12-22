@@ -44,7 +44,7 @@ This table describes published loader support checked December 9, 2026. It does 
 
 ## Expanded destination picker
 
-In Preview 3, the **Destination app** menu presents the following groups. Choose **All formats** to compare every available export without a destination selected. The app profiles use published loader requirements for the model family, weight layout, and format.
+In Preview 4, the **Destination app** menu presents the following groups. Choose **All formats** to compare every available export without a destination selected. The app profiles use published loader requirements for the model family, weight layout, and format.
 
 | Group | Apps in the picker |
 | --- | --- |

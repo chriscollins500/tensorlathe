@@ -10,8 +10,8 @@ GitHub hosts the website and releases. Microsoft supplies the runtimes. Provider
 
 ## Windows signing status
 
-The portable ZIP in the public `v0.16.0-preview.2` release carries GitHub build and release attestations and has no Windows Authenticode signature. TensorLathe has applied for free code signing from SignPath. Once approved and provisioned, the planned signer for signed Windows previews is SignPath Foundation. Check the individual release notes for the status of any later download.
+The Setup EXE, MSI and portable ZIP in [Preview 4](https://github.com/chriscollins500/tensorlathe/releases/tag/v0.16.0-preview.4) have GitHub build attestations. All three are unsigned. Windows may display an unknown publisher warning. TensorLathe has applied for free code signing from SignPath. Once approved and provisioned, the planned signer for signed Windows previews is SignPath Foundation. Check the individual release notes for the status of any later download.
 
-The maintainer reviews release changes and manually approves signing requests. The GitHub Actions signing identity can submit builds for review. Release builds use approved source and protected tags. First-party application files are signed before the installers, and the setup EXE embeds the exact signed MSI. The final release workflow verifies the installers and their expected signatures and attests the exact downloads.
+The maintainer reviews release changes and manually approves signing requests. The GitHub Actions signing identity can submit builds for review. Release builds use approved source and protected tags. For releases signed through SignPath, first-party application files are signed before the installers, and the setup EXE embeds the exact signed MSI. The signed release workflow verifies the installers and their expected signatures and attests the exact downloads.
 
 [Maintainer roles and signing configuration](https://github.com/chriscollins500/tensorlathe/blob/main/docs/CODE_SIGNING.md) · [SignPath Foundation terms](https://signpath.org/terms) · [Verify a release](Release-Verification)

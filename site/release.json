@@ -1,5 +1,9 @@
 {
-  "tag": "v0.16.0-preview.2",
+  "tag": "v0.16.0-preview.4",
   "asset": "TensorLathe-windows-x64.zip",
-  "sha256": "3e13ca0bf2f38898fe2e42b95a9881cdccea440cf4019c7ef2efd1db9a316522"
+  "sha256": "d69e94611316b2ba091d67d4c02d39b782f103881dea954e5d5106423af84ef6",
+  "installers": {
+    "TensorLathe-windows-x64.msi": "48c1556d21af4e97ecc4526c6a2399db5715627fbf529d17c2611b72bb194bd3",
+    "TensorLathe-windows-x64-setup.exe": "d89e6c63fe81bce9ab6122b02f34fb9f40cf1191e6e9c2e54d4b568a974d6332"
+  }
 }
