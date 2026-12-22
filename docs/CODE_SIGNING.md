@@ -1,8 +1,8 @@
 # TensorLathe code signing policy
 
-The immutable Windows preview `v0.16.0-preview.2` is Authenticode unsigned. Its ZIP and checksum file have published GitHub build and release attestations. TensorLathe is preparing to use SignPath.io for free signing with a certificate issued to SignPath Foundation, subject to the Foundation's approval. The release notes and [download page](https://chriscollins500.github.io/tensorlathe/#code-signing-policy) identify the signing status. [Current release](https://github.com/chriscollins500/tensorlathe/releases/tag/v0.16.0-preview.2) Â· [SignPath Foundation terms](https://signpath.org/terms)
+[TensorLathe Preview 4](https://github.com/chriscollins500/tensorlathe/releases/tag/v0.16.0-preview.4) is unsigned. Windows may display an unknown publisher warning. GitHub build attestations cover the ZIP, MSI, setup EXE and both checksum files. See the [download verification guide](../wiki/Release-Verification.md) and [download page](https://chriscollins500.github.io/tensorlathe/#code-signing-policy).
 
-Preview 4 is also unsigned. The project verifies its ZIP, MSI, setup EXE and two checksum files with GitHub attestations. Future preview tags require SignPath approval and signature verification before publication.
+TensorLathe has applied for free code signing through SignPath.io with a certificate from SignPath Foundation. Future preview tags require approved signing and signature verification. [SignPath Foundation terms](https://signpath.org/terms)
 
 ## Roles and signing scope
 

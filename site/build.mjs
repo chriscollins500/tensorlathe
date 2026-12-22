@@ -98,13 +98,13 @@ function render(template, fields) {
 }
 
 function downloadFields(release, repoUrl) {
-  const arrow = '<span aria-hidden="true">â†“</span>';
+  const arrow = '<span aria-hidden="true">↓</span>';
   if (!release) {
     return {
       heroAction: '<a class="button" href="#downloads">See Windows downloads</a>',
       releaseCard: `<div class="release-card"><h3>Windows preview</h3>
         <p>See GitHub for available downloads and release notes.</p>
-        <a class="button" href="${repoUrl}/releases">View releases <span aria-hidden="true">â†—</span></a></div>`,
+        <a class="button" href="${repoUrl}/releases">View releases <span aria-hidden="true">↗</span></a></div>`,
       signingStatus: 'See the release notes for the signing status of each download.',
     };
   }
