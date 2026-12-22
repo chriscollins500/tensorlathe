@@ -5,8 +5,8 @@ import hashlib
 import importlib.util
 import json
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 
 def main():
@@ -31,10 +31,10 @@ def main():
 
     options.enable_args_parsing()
     import bitsandbytes as bnb
+    import torch
     from comfy import sd
     from comfyui_version import __version__ as comfy_version
     from safetensors import safe_open
-    import torch
 
     torch.set_num_threads(4)
     spec = importlib.util.spec_from_file_location("mfc_reference_nf4_loader", args.loader.resolve(strict=True))

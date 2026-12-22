@@ -56,12 +56,19 @@ class IncrementalQwenDecoder(torch.nn.Module):
             hidden = layer(hidden, position_embeddings=rotary, attention_mask=mask[:, None, :, :], cache=cache)
             if index < self.visual_layers:
                 hidden = hidden + torch.where(media_present, deepstack[index][media_indices], 0.0)
-        logits = self.head(self.text.norm(hidden[:, -1, :]))
+        last = self.text.norm(hidden[:, -1, :])
+        if last.dtype == torch.float16:
+            bias = self.head.bias
+            logits = torch.nn.functional.linear(
+                last.float(), self.head.weight.float(), None if bias is None else bias.float()
+            )
+        else:
+            logits = self.head(last)
         return logits, *cache.tensors
 
 
 def export_cached_decoder(decoder, example, path):
-    """Export a single FP32/FP16 graph with dynamic prompt and cache lengths."""
+    """Keep half weights on disk and resolve close token rankings before rounding logits."""
     cache_names = [f"{kind}_{index}" for index in range(decoder.layer_count) for kind in ("key", "value")]
     inputs = ["input_ids", "attention_mask", "position_ids", "media_indices", "vision", "deepstack"]
     inputs += ["past_" + name for name in cache_names]
@@ -80,4 +87,5 @@ def export_cached_decoder(decoder, example, path):
         axes["past_" + name] = {0: "batch", 2: "past_tokens"}
         axes["present_" + name] = {0: "batch", 2: "total_tokens"}
     torch.onnx.export(decoder, example, path, opset_version=20, dynamo=False, input_names=inputs,
-                      output_names=outputs, dynamic_axes=axes, external_data=True)
+                      output_names=outputs, dynamic_axes=axes, external_data=True,
+                      do_constant_folding=decoder.head.weight.dtype != torch.float16)

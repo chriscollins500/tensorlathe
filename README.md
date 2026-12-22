@@ -16,6 +16,10 @@ TensorLathe is a free Windows app that makes smaller copies of compatible AI mod
 
 A smaller file can use less storage and, in some apps, less graphics memory. Image quality and speed can change with the format, the model, and the app that reads it.
 
+**Using ComfyUI?** In the local preview, choose **ComfyUI** as the destination app and **File size** to give TensorLathe a size limit. For some files it can pick a recipe that matched every reference image in earlier tests. Checking a large file can take a few seconds. If there’s no match, TensorLathe compares the weights instead. Choose **Manual** whenever you want to pick the format yourself.
+
+**Need a smaller Stable Diffusion file?** In the local Windows preview, [FP8 Compact](docs/FP8_COMPACT.md) saved about 44% compared with standard Deep FP8 on two models. For the closest match to the original images, start with FP16. The guide shows how to choose and compare both options.
+
 ## Find your next step
 
 | I want to… | Go here |

@@ -4,10 +4,15 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import stat
-import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "eng"))
+import study_process
+
+sys.path.pop(0)
 
 
 def read(path):
@@ -63,13 +68,13 @@ def review(cli, source, labels, probes, context, path):
         if saved.get("stamp") == stamp and "recipes" in saved:
             return saved
     try:
-        job = subprocess.run([str(cli), "review-tuning", str(source), "--probes", str(probes)], text=True,
-                             encoding="utf-8", errors="replace", capture_output=True, timeout=360)
+        job = study_process.run([str(cli), "review-tuning", str(source), "--probes", str(probes)], text=True,
+                             encoding="utf-8", errors="replace", capture_output=True, timeout=360, check=False)
         if job.returncode:
             result = {"failure": job.stderr.strip()[-2000:]}
         else:
             result = json.loads(job.stdout)
-    except subprocess.TimeoutExpired:
+    except study_process.TimeoutExpired:
         result = {"failure": "The source exceeded the six-minute numerical review budget."}
     row = {"stamp": stamp, "model_classes": sorted(labels), **result}
     write(path, row)

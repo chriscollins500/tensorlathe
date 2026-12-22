@@ -1,4 +1,4 @@
-[CmdletBinding(DefaultParameterSetName = 'Verify')]
+﻿[CmdletBinding(DefaultParameterSetName = 'Verify')]
 param(
     [Parameter(Mandatory)] [ValidateSet('Stage', 'Assemble', 'Verify')] [string] $Mode,
     [Parameter(Mandatory)] [string] $Archive,
@@ -21,7 +21,7 @@ $firstParty = @(
     'server/ModelFormatConverter.Server.exe', 'server/ModelFormatConverter.Server.dll', 'server/Converter.Core.dll'
 )
 
-function Get-PreviewEntries([IO.Compression.ZipArchive] $Zip) {
+function Get-PreviewEntry([IO.Compression.ZipArchive] $Zip) {
     $entries = [Collections.Generic.Dictionary[string,IO.Compression.ZipArchiveEntry]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($entry in $Zip.Entries) {
         $name = $entry.FullName
@@ -65,8 +65,11 @@ function Copy-FirstParty([Collections.Generic.Dictionary[string,IO.Compression.Z
     }
 }
 
-function Remove-FirstPartyCopy([string] $Directory) {
+function Remove-FirstPartyCopy {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([string] $Directory)
     if (![IO.Directory]::Exists($Directory)) { return }
+    if (!$PSCmdlet.ShouldProcess($Directory, 'Remove temporary signing copies')) { return }
     foreach ($name in $firstParty) {
         $file = Join-Path $Directory $name
         if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
@@ -119,7 +122,7 @@ function Write-SignedPackage([IO.Compression.ZipArchive] $Original, [string] $Di
 $source = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Archive).ProviderPath)
 $scratch = $null
 try {
-    $entries = Get-PreviewEntries $source
+    $entries = Get-PreviewEntry $source
     if ($Mode -eq 'Stage') {
         $destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
         if (Test-Path -LiteralPath $destination) { throw 'Choose a new first-party staging directory.' }
@@ -148,7 +151,7 @@ try {
             Assert-SingleAppendedCertificate $image (Get-PeSignatureLocation $image $name) $name
             Assert-TrustedSignature $path $name $Publisher
         }
-        Write-Host "Verified nine timestamped $Publisher signatures for TensorLathe $version."
+        Write-Information -InformationAction Continue "Verified nine timestamped $Publisher signatures for TensorLathe $version."
         return
     }
 
@@ -156,7 +159,7 @@ try {
     if (Test-Path -LiteralPath $destination) { throw 'Choose a new signed Windows ZIP path.' }
     $signed = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $SignedArchive).ProviderPath)
     try {
-        $signedEntries = Get-PreviewEntries $signed
+        $signedEntries = Get-PreviewEntry $signed
         foreach ($entry in $signedEntries.Values) {
             if ($entry.FullName -cnotin $firstParty -and $entry.FullName -cnotin 'cli/', 'server/') {
                 throw "Unexpected signing service output entry: $($entry.FullName)"
@@ -171,8 +174,8 @@ try {
         Assert-SamePePayload (Join-Path $originals $name) $signedFile $name
         Assert-TrustedSignature $signedFile $name $Publisher
     }
-    Write-SignedPackage $source $signedFiles $destination
-    Write-Host "Assembled the signed TensorLathe $version preview."
+    Write-SignedPackage -Original $source -Directory $signedFiles -Destination $destination
+    Write-Information -InformationAction Continue "Assembled the signed TensorLathe $version preview."
 } finally {
     $source.Dispose()
     if ($scratch) {

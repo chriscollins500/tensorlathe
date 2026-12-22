@@ -1,17 +1,21 @@
 """Exercise the extracted release with local, revision-pinned model fixtures."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import shutil
 import struct
-import subprocess
+import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "eng"))
+import study_process
+
+sys.path.pop(0)
 
 SMOL_SHA = "5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c"
 QWEN_SHA = "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe"
@@ -71,8 +75,8 @@ def run(args):
     evidence = {"release": str(args.release), "cases": {}}
 
     def invoke(*command, error=None):
-        completed = subprocess.run([str(cli), *map(str, command)], env=env, stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, encoding="utf-8", errors="replace", timeout=600)
+        completed = study_process.run([str(cli), *map(str, command)], env=env, capture_output=True,
+                                   encoding="utf-8", errors="replace", timeout=600, check=False)
         if error:
             check(completed.returncode == 2 and error.lower() in completed.stderr.lower(),
                   f"Expected refusal {error!r}. Observed {completed.returncode}: {completed.stderr[-3000:]}")
@@ -97,8 +101,8 @@ def run(args):
         reference = staging / "reference.gguf"
         options = [str(args.smol), str(destination), "--to", "q8_0", "--device", "cpu", "--cpu-threads", "4"]
         interrupted = False
-        with subprocess.Popen([str(cli), "run", *options], env=env,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as worker:
+        with study_process.start([str(cli), "run", *options], env=env,
+                              stdout=study_process.DEVNULL, stderr=study_process.DEVNULL) as worker:
             expires = time.monotonic() + 120
             while worker.poll() is None and time.monotonic() < expires:
                 try:
@@ -160,7 +164,7 @@ def run(args):
         for name, result in pending:
             try:
                 evidence["cases"][name] = result.result()
-            except (AssertionError, subprocess.TimeoutExpired) as error:
+            except (AssertionError, study_process.TimeoutExpired) as error:
                 evidence["cases"][name] = {"failure": str(error)}
             print(name, "FAIL" if "failure" in evidence["cases"][name] else "PASS", flush=True)
             args.evidence.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
@@ -212,7 +216,7 @@ def run(args):
                     evidence["ggufPresets"][target] = {
                         key: entry[key] for key in ("artifactSha256", "outputBytes", "wallSeconds", "runtimeEvidence")
                     }
-                except (AssertionError, subprocess.TimeoutExpired) as error:
+                except (AssertionError, study_process.TimeoutExpired) as error:
                     evidence["ggufPresets"][target] = {"failure": str(error)}
                 print(target, "FAIL" if "failure" in evidence["ggufPresets"][target] else "PASS", flush=True)
                 args.evidence.write_text(json.dumps(evidence, indent=2), encoding="utf-8")

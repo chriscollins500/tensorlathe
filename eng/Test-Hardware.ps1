@@ -26,6 +26,7 @@ $machine = Invoke-Json -Name 'hardware' -Arguments @('hardware', $output)
 $inputPath = Join-Path $output 'cast-reference.safetensors'
 $elements = 513 * 1025
 $metadata = @{ 'model.diffusion_model.input_blocks.0.proj.weight' = @{ dtype = 'F32'; shape = @(513, 1025); data_offsets = @(0, (4L * $elements)) } }
+$metadata['first_stage_model.decoder.test.weight'] = @{ dtype = 'F32'; shape = @(513, 1025); data_offsets = @((4L * $elements), (8L * $elements)) }
 $header = [System.Text.Encoding]::UTF8.GetBytes(($metadata | ConvertTo-Json -Depth 5 -Compress))
 $stream = [IO.File]::Open($inputPath, [IO.FileMode]::CreateNew)
 try {
@@ -33,7 +34,7 @@ try {
     try {
         $writer.Write([UInt64]$header.Length)
         $writer.Write($header)
-        for ($i = 0; $i -lt $elements; $i++) {
+        for ($i = 0; $i -lt 2 * $elements; $i++) {
             $writer.Write([single]((($i * 541 + 23) % 65521 - 32760) / 10037.0))
         }
     } finally { $writer.Dispose() }
@@ -42,13 +43,17 @@ try {
 $backends = @('cpu')
 if ($machine.graphics | Where-Object vulkanCasts) { $backends += 'vulkan' }
 if ($machine.graphics | Where-Object cudaCasts) { $backends += 'cuda' }
-$checks = foreach ($target in 'fp16', 'bf16') {
+$checks = foreach ($target in 'fp16', 'bf16', 'fp16-bf16-vae') {
     $referenceHash = $null
     foreach ($backend in $backends) {
         $name = "$target-$backend"
-        $report = Invoke-Json -Name $name -Arguments @('run', $inputPath, (Join-Path $output $name), '--to', $target, '--device', $backend, '--gpu-devices', '1', '--depth', 'quick')
+        $mixed = $target -eq 'fp16-bf16-vae'
+        $format = if ($mixed) { 'fp16' } else { $target }
+        $options = @('run', $inputPath, (Join-Path $output $name), '--to', $format, '--device', $backend, '--gpu-devices', '1', '--depth', 'quick')
+        if ($mixed) { $options += '--bf16-vae' }
+        $report = Invoke-Json -Name $name -Arguments $options
         if ($backend -eq 'cpu') { $referenceHash = $report.artifactSha256 }
-        $passed = $report.formatVerified -and $report.artifactSha256 -eq $referenceHash
+        $passed = $report.formatVerified -and $report.artifactSha256 -eq $referenceHash -and ([bool]$report.bFloat16Vae -eq $mixed)
         if (-not $passed) { throw "The $backend $target export differed from the CPU reference." }
         [pscustomobject]@{ format = $target; requestedBackend = $backend; device = $report.device; sha256 = $referenceHash; passed = $passed }
     }

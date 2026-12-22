@@ -1,16 +1,22 @@
 """Run matched native ComfyUI comparisons for split image and video checkpoints."""
 
 import argparse
-from dataclasses import dataclass
-from importlib.metadata import PackageNotFoundError, version
 import json
 import os
-from pathlib import Path
 import sys
 import time
+from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from paired_native import CASES, DeviceMeasurement, comfy_runtime, mapped_weights, release
+from paired_native import (
+    CASES,
+    DeviceMeasurement,
+    comfy_runtime,
+    mapped_weights,
+    release,
+)
 from reference_evaluation import difference, fingerprint, split_evidence
 
 
@@ -33,10 +39,10 @@ WORKLOADS = {
     "hunyuan_video15": Workload("HunyuanVideo15", "HUNYUAN_VIDEO_15", 512, 288, 17, 50, 1.0, "euler", 5.0),
 }
 VIDEO_CASES = (
-    ("calibration", 603821, "A red enamel kettle rests on a worn blue wooden counter. Steam curls upward as "
-     "the camera slowly moves left. Soft window light, realistic materials, one continuous shot."),
-    ("holdout", 445910, "Three translucent glass marbles roll slowly over folded ivory linen. "
-     "The camera remains still as their colored reflections travel across the fabric, one continuous shot."),
+    ("calibration", 603821, ("A red enamel kettle rests on a worn blue wooden counter. Steam curls upward as "
+     "the camera slowly moves left. Soft window light, realistic materials, one continuous shot.")),
+    ("holdout", 445910, ("Three translucent glass marbles roll slowly over folded ivory linen. "
+     "The camera remains still as their colored reflections travel across the fabric, one continuous shot.")),
 )
 GATES = {"first_denoised": 0.12, "middle_denoised": 0.20, "final_latent": 0.30, "image": 0.30}
 VIDEO_GATES = {**GATES, "frame_delta": 0.45}
@@ -71,7 +77,10 @@ def latent_shape(model, workload):
 def configure_sampling(model, workload):
     if not workload.shift:
         return model
-    from comfy_extras.nodes_model_advanced import ModelSamplingAuraFlow, ModelSamplingSD3
+    from comfy_extras.nodes_model_advanced import (
+        ModelSamplingAuraFlow,
+        ModelSamplingSD3,
+    )
 
     if workload.frames == 1:
         (configured,) = ModelSamplingAuraFlow().patch_aura(model, workload.shift)
@@ -103,7 +112,7 @@ def collect(args, workload, cases, path, modules, encoded, negative):
             trace = {}
             started = time.monotonic()
 
-            def callback(step, denoised, _state, _total):
+            def callback(step, denoised, _state, _total, *, trace=trace):
                 if step == 0 or step == workload.steps // 2:
                     trace[step] = denoised.detach().cpu().float().clone()
                 measurement.observe()

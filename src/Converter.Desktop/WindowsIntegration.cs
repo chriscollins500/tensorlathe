@@ -187,12 +187,15 @@ internal static class WindowsShellRegistration
         finally { Marshal.FreeCoTaskMem(item); }
     }
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("shell32.dll", ExactSpelling = true)]
     private static extern void SHChangeNotify(int eventId, uint flags, nint first, nint second);
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int SHParseDisplayName(string name, nint binding, out nint item, uint query, out uint flags);
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("shell32.dll", ExactSpelling = true)]
     private static extern int SHOpenFolderAndSelectItems(nint folder, uint count, nint children, uint flags);
 }

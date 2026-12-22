@@ -17,17 +17,30 @@ internal sealed class ConverterMcpTools(IntegrationOperations api)
         InvokeAsync(() => api.Browse(directory, offset, limit, cancellationToken));
 
     [McpServerTool(Name = "model_converter_inspect", ReadOnly = true, UseStructuredContent = true)]
-    [Description("Inspect an approved local model. Returns available conversion targets, documented image app compatibility, and a page of tensors.")]
+    [Description("Inspect an approved local model. Returns available targets, app compatibility and a page of tensors. Exact-file precision evidence is checked only at offset zero.")]
     public Task<InspectionResult> Inspect(InspectRequest request, CancellationToken cancellationToken) =>
         InvokeAsync(() => api.Inspect(request, cancellationToken));
 
     [McpServerTool(Name = "model_converter_plan", ReadOnly = true, UseStructuredContent = true)]
-    [Description("Compute an exact format or a size-constrained conversion plan without producing an export.")]
+    [Description("Compute an exact format or a size-constrained conversion plan without producing an export. " + IntegrationOperations.ConversionOptions)]
     public Task<PlanSummary> Plan(ConversionRequest request, CancellationToken cancellationToken) =>
         InvokeAsync(() => api.Plan(request, cancellationToken));
 
+    [McpServerTool(Name = "model_converter_plan_tiny_vae", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Preview a mixed FP16/BF16 tiny VAE pair without writing files. " + IntegrationOperations.PairDescription)]
+    public Task<TinyVaePairPlan> PlanTinyVae(TinyVaePairRequest request, CancellationToken cancellationToken) =>
+        InvokeAsync(() => api.PlanTinyVae(request, cancellationToken));
+
+    [McpServerTool(Name = "model_converter_tiny_vae", Destructive = false, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Queue a mixed FP16/BF16 tiny VAE pair. " + IntegrationOperations.PairDescription)]
+    public JobView ConvertTinyVae(TinyVaeSubmission submission) => Invoke(() => api.ConvertTinyVae(submission));
+
+    [McpServerTool(Name = "model_converter_verify_tiny_vae", Destructive = false, OpenWorld = false, UseStructuredContent = true)]
+    [Description(IntegrationOperations.PairVerification)]
+    public JobView VerifyTinyVae(VerificationSubmission submission) => Invoke(() => api.VerifyTinyVae(submission));
+
     [McpServerTool(Name = "model_converter_start", Destructive = false, UseStructuredContent = true)]
-    [Description("Queue creation of a new export folder in the configured write root. Supply a request ID to make repeated submissions idempotent.")]
+    [Description("Queue creation of a new export folder in the configured write root. Supply a request ID to make repeated submissions idempotent. " + IntegrationOperations.ConversionOptions)]
     public JobView Start(ConvertSubmission submission) => Invoke(() => api.Convert(submission));
 
     [McpServerTool(Name = "model_converter_verify", Destructive = false, UseStructuredContent = true)]
@@ -61,7 +74,7 @@ internal sealed class ConverterMcpTools(IntegrationOperations api)
     public JobView Merge(MergeSubmission submission) => Invoke(() => api.Merge(submission));
 
     [McpServerTool(Name = "model_converter_refine_convrot", Destructive = false, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Apply a fitted adjacent-code patch to a verified INT8 ConvRot export and save a new artifact with its original size and layout.")]
+    [Description(IntegrationOperations.RefinementDescription)]
     public JobView Refine(RefinementSubmission submission) => Invoke(() => api.Refine(submission));
 
     [McpServerTool(Name = "model_converter_comfy_models", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]

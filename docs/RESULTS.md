@@ -1,5 +1,11 @@
 # TensorLathe evaluation
 
+The [December 12 local preview checks](FIDELITY_FRONTIER.md) cover 83 retained exports and the Windows package. [SDXL GGUF](GGUF_BUDGET.md) compares file size, speed, memory and image differences. [Stable Cascade Stage A](STAGE_A_HALF.md) shows when a mixture of FP16 and BF16 can preserve the reference output exactly. Each result applies to its recorded model, inputs and loader.
+
+The [converter head-to-head](CONVERTER_HEAD_TO_HEAD.md) records matched TensorLathe, ggufy and Comfy Quants exports, stock-render evidence and checks for the next build.
+
+The [Anima and FLUX.1 repair comparison](PRECISION_REPAIR.md) records actual exports, unchanged fidelity gates, and the opt-in Anima preset verified from the local Windows package.
+
 ## Windows preview
 
 The [preview verification script](../eng/Test-PublicPreview.ps1) exercised the 0.16.0-preview.2 ZIP on Windows 11 x64 (build 26300) with an RTX 3090 and 32 logical CPU threads. The exact package opened a fixture in the desktop workbench, passed Explorer and REST/MCP checks, and produced FP16 safetensors and Q8_0 GGUF exports. CPU, CUDA and Vulkan produced byte-identical FP16 and BF16 artifacts for the tested fixture. The public preview's [runtime requirements](WINDOWS_PREVIEW.md) apply. Clean-system verification of a browser download remains open.

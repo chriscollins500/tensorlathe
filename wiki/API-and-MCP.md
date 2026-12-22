@@ -42,6 +42,16 @@ Send the conversion object itself to `/v1/plan`. For `/v1/jobs/convert`, place i
 
 An accepted job returns HTTP 202 and a location to poll. Reuse its request ID when retrying an identical submission. Reusing the ID for different settings returns HTTP 409. REST and Streamable HTTP share the same job store. Keep a separate `--profile` for independent hosts using the same write root.
 
+## Choose layers during INT8 ConvRot refinement
+
+The refinement route and `model_converter_refine_convrot` accept an optional `fullPrecisionMatmul` array. Check the running server's schema for this field. Use exact packed weight names from the matching baseline. The baseline must have no existing overrides. Leave the array empty for a code-only patch. [CLI example and requirements](CLI.md#refining-a-calibrated-int8-convrot-export)
+
+## Prefer a tested ComfyUI recipe
+
+For a disk size limit, set `target` to `Auto`, `maximumBytes` to a positive byte count and `preferTestedComfyUi` to `true` in the conversion request. Leave custom precision settings, GPU Fit, Fidelity search and language calibration off. The option is disabled by default.
+
+A matching plan shows `testedRecipe` with the tested runtime, device, case count and exact file hashes. If the file differs, recorded results disagree or the recipe is too large, TensorLathe uses its regular size search. Check `usedTestedRecipe` in the finished report. See the [CLI example](CLI#prefer-a-tested-comfyui-conversion) for the same choice in PowerShell.
+
 ## Connect an MCP client
 
 For Streamable HTTP, use `http://127.0.0.1:8765/mcp` with the same bearer token as REST. A local stdio client starts the executable itself and gives it the approved folders.
@@ -65,5 +75,7 @@ For Streamable HTTP, use `http://127.0.0.1:8765/mcp` with the same bearer token 
 MCP clients discover the input and output schemas from the host. Use `model_converter_inspect` and `model_converter_plan` to read a source and preview work. `model_converter_start` submits a conversion, `model_converter_job` reads progress, and `model_converter_pause` or `model_converter_resume` controls a job. Downloads and verification also have their own tools. The conversion and other job submission tools take a `submission` object. Inspection and planning take a `request` object. See the [registered MCP tools](https://github.com/chriscollins500/tensorlathe/blob/main/src/Converter.Server/ConverterMcpTools.cs).
 
 ## Advanced request settings
+
+For builds offering exact BF16 storage, use `target: "BFloat16"` and `exactBf16: true` on a manual Quick, Deep or Thorough request. Planning scans eligible FP32 tensors and reports how many can change without rounding. Check `target.convertedTensors`, `preservedTensors` and `outputBytes`. Use the same request settings on resume. A request with no eligible exact conversion stops before writing an export.
 
 Use `resources.cpuThreads` and `resources.gpuDevices` to cap applicable devices. Set `target` to `Auto` with `maximumBytes` for an eligible size-limited export. An eligible GPU mode takes `gpuFit.maximumVramBytes`, image dimensions, and optional sampling or recipe choices. Leave `gpuFit.lowDisk` enabled to keep the leading candidate and challenger rather than every intermediate. The complete request examples, runtime notes, and response fields are in the [integration reference](https://github.com/chriscollins500/tensorlathe/blob/main/INTEGRATIONS.md).

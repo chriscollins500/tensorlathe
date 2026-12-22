@@ -36,7 +36,26 @@ $portable = Join-Path $inputs 'TensorLathe-windows-x64.zip'
 $icacls = Join-Path $env:SystemRoot 'System32/icacls.exe'
 $pwsh = Join-Path $PSHOME 'pwsh.exe'
 $account = $null
-$secret = ConvertTo-SecureString ([Guid]::NewGuid().ToString('N') + '!aR8') -AsPlainText -Force
+function Get-TestPassword {
+    $value = [Security.SecureString]::new()
+    try {
+        $groups = 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '0123456789', '!#%+-=?@_'
+        $alphabet = $groups -join ''
+        foreach ($group in $groups) {
+            $value.AppendChar($group[[Security.Cryptography.RandomNumberGenerator]::GetInt32($group.Length)])
+        }
+        for ($i = 0; $i -lt 32; $i++) {
+            $value.AppendChar($alphabet[[Security.Cryptography.RandomNumberGenerator]::GetInt32($alphabet.Length)])
+        }
+        $value.MakeReadOnly()
+        return $value
+    } catch {
+        $value.Dispose()
+        throw
+    }
+}
+
+$secret = Get-TestPassword
 $policyPath = 'Software\Policies\Microsoft\Windows\Installer'
 $policyValue = 'DisableMSI'
 $policyBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
@@ -49,7 +68,7 @@ function Enable-HostedPerUserMsi {
         if ($existing -and $policyValue -in $existing.GetValueNames()) {
             $kind = $existing.GetValueKind($policyValue)
             $prior = $existing.GetValue($policyValue, $null, 'DoNotExpandEnvironmentNames')
-            Write-Host "Hosted Windows Installer policy before the test: $policyValue=$prior ($kind)."
+            Write-Information -InformationAction Continue "Hosted Windows Installer policy before the test: $policyValue=$prior ($kind)."
             if ($kind -ne 'DWord' -or $prior -ne 0) {
                 throw 'An explicit hosted-runner policy blocks unmanaged MSI installation.'
             }
@@ -62,7 +81,7 @@ function Enable-HostedPerUserMsi {
     if ((Get-CimInstance -ClassName Win32_OperatingSystem).ProductType -ne 3) {
         throw 'Provision the unmanaged-user test policy only on a disposable hosted Windows Server.'
     }
-    Write-Host 'Hosted Windows Server has no explicit DisableMSI value. Using client-equivalent MSI policy for this test.'
+    Write-Information -InformationAction Continue 'Hosted Windows Server has no explicit DisableMSI value. Using client-equivalent MSI policy for this test.'
     $script:policyKeyIntroduced = $null -eq $existing
     $policy = $policyBase.CreateSubKey($policyPath)
     try {
@@ -83,10 +102,10 @@ function Restore-HostedMsiPolicy {
         $keyEmpty = $policy.ValueCount -eq 0 -and $policy.SubKeyCount -eq 0
     } finally { $policy.Dispose() }
     if ($policyKeyIntroduced -and $keyEmpty) { $policyBase.DeleteSubKey($policyPath, $false) }
-    Write-Host 'Restored the original hosted Windows Installer policy.'
+    Write-Information -InformationAction Continue 'Restored the original hosted Windows Installer policy.'
 }
 
-function Write-InstallerFailureDetails {
+function Write-InstallerFailureDetail {
     if (!(Test-Path -LiteralPath $childLogs -PathType Container)) { return }
     foreach ($log in Get-ChildItem -LiteralPath $childLogs -File -Filter '*.log') {
         if ($log.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
@@ -97,8 +116,8 @@ function Write-InstallerFailureDetails {
             'installation is forbidden by system policy'
         ) | Select-Object -Last 12
         if ($events) {
-            Write-Host $log.Name
-            $events.Line | Write-Host
+            Write-Information -InformationAction Continue $log.Name
+            $events.Line | Write-Information -InformationAction Continue
         }
     }
 }
@@ -110,22 +129,27 @@ function Grant-TestDirectory([string] $Directory, [string] $Access) {
 }
 
 function Remove-TestAccount {
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
     if (!$account) { return }
-    $profile = $null
+    if (!$PSCmdlet.ShouldProcess($account.SID.Value, 'Remove the disposable installer test account and profile')) { return }
+    $testProfile = $null
     for ($attempt = 0; $attempt -lt 10; $attempt++) {
-        $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($account.SID.Value)'"
-        if (!$profile -or !$profile.Loaded) { break }
+        $testProfile = Get-CimInstance Win32_UserProfile -Filter "SID='$($account.SID.Value)'"
+        if (!$testProfile -or !$testProfile.Loaded) { break }
         Start-Sleep -Seconds 1
     }
     try {
-        if ($profile) {
-            if ($profile.Loaded -or $profile.Special) { throw 'The temporary test user profile could not be safely unloaded.' }
-            Remove-CimInstance -InputObject $profile
+        if ($testProfile) {
+            if ($testProfile.Loaded -or $testProfile.Special) { throw 'The temporary test user profile could not be safely unloaded.' }
+            Remove-CimInstance -InputObject $testProfile
         }
     } finally { Remove-LocalUser -SID $account.SID }
 }
 
 function Remove-TestDirectory {
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
     if (!(Test-Path -LiteralPath $root)) { return }
     $resolved = (Resolve-Path -LiteralPath $root).ProviderPath
     $item = Get-Item -LiteralPath $resolved -Force
@@ -134,7 +158,9 @@ function Remove-TestDirectory {
         (Get-ChildItem -LiteralPath $resolved -Recurse -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint })) {
         throw 'The disposable installer test directory contains an unexpected path or link.'
     }
-    Remove-Item -LiteralPath $resolved -Recurse -Force
+    if ($PSCmdlet.ShouldProcess($resolved, 'Remove the disposable installer test directory')) {
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
 }
 
 try {
@@ -178,11 +204,11 @@ try {
             $process.WaitForExit()
             throw 'The disposable-user installer acceptance timed out.'
         }
-        $stdout.GetAwaiter().GetResult() | Write-Host
+        $stdout.GetAwaiter().GetResult() | Write-Information -InformationAction Continue
         $err = $stderr.GetAwaiter().GetResult()
-        if ($err) { Write-Host $err }
+        if ($err) { Write-Information -InformationAction Continue $err }
         if ($process.ExitCode -ne 0) {
-            Write-InstallerFailureDetails
+            Write-InstallerFailureDetail
             throw "Installer acceptance returned $($process.ExitCode) under the disposable user."
         }
         $result = Get-Content -LiteralPath $childReport -Raw | ConvertFrom-Json

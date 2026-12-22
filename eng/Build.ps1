@@ -84,8 +84,15 @@ function Copy-LanguageBackend {
     param([string] $Target)
     $prepared = Join-Path $root '.deps/language-b12864'
     $python = Join-Path $prepared 'runtime/cpython-3.12.16-windows-x86_64-none'
-    foreach ($file in 'bin/llama-quantize.exe','bin/llama-mtmd-cli.exe','source/convert_hf_to_gguf.py','packages/transformers/__init__.py',
-            'packages/torch/__init__.py','packages/bitsandbytes/__init__.py','packages/auto_round/__init__.py',
+    . (Join-Path $PSScriptRoot 'BackendPackages.ps1')
+    $packages = Get-BackendPackagePath -Backend language
+    $onnx = Get-BackendPackagePath -Backend onnx
+    foreach ($library in 'transformers','torch','bitsandbytes','auto_round') {
+        if (!(Test-Path -LiteralPath (Join-Path $packages "$library/__init__.py") -PathType Leaf)) {
+            throw "Missing language-model library $library."
+        }
+    }
+    foreach ($file in 'bin/llama-quantize.exe','bin/llama-mtmd-cli.exe','source/convert_hf_to_gguf.py',
             'architectures.txt','transformers-architectures.txt') {
         if (!(Test-Path -LiteralPath (Join-Path $prepared $file) -PathType Leaf)) {
             throw 'Prepare the pinned language-model backend with eng/Prepare-LanguageBackend.ps1 before packaging.'
@@ -96,7 +103,10 @@ function Copy-LanguageBackend {
     }
     $destination = Join-Path $Target 'language'
     [void][IO.Directory]::CreateDirectory($destination)
-    foreach ($directory in 'bin','source','packages') {
+    Copy-Item -LiteralPath $packages -Destination $destination -Recurse
+    & (Join-Path $python 'python.exe') -I -B -X utf8 (Join-Path $root 'tests/Check-PillowBackport.py') (Join-Path $destination 'packages')
+    if ($LASTEXITCODE) { throw 'The language backend requires the verified Pillow backport.' }
+    foreach ($directory in 'bin','source') {
         Copy-Item -LiteralPath (Join-Path $prepared $directory) -Destination $destination -Recurse
     }
     $vulkan = Join-Path $root '.deps/llama-vision-b12864/vulkan'
@@ -114,14 +124,17 @@ function Copy-LanguageBackend {
     foreach ($file in 'language_backend.py','deployment_language.py','onnx_language.py','onnx_weights.py') {
         Copy-Item -LiteralPath (Join-Path $root "workers/$file") -Destination $destination
     }
-    $onnx = Join-Path $root '.deps/onnx'
-    if (!(Test-Path -LiteralPath (Join-Path $onnx 'packages/onnxruntime/__init__.py') -PathType Leaf)) {
+    if (!(Test-Path -LiteralPath (Join-Path $onnx 'onnxruntime/__init__.py') -PathType Leaf)) {
         throw 'Prepare the ONNX backend with eng/Prepare-DeploymentBackend.ps1 before packaging.'
     }
-    Copy-Item -LiteralPath $onnx -Destination (Join-Path $destination 'onnx') -Recurse
+    [void][IO.Directory]::CreateDirectory((Join-Path $destination 'onnx'))
+    Copy-Item -LiteralPath $onnx -Destination (Join-Path $destination 'onnx/packages') -Recurse
     Copy-Item -LiteralPath (Join-Path $root 'workers/language-calibration.txt') -Destination (Join-Path $destination 'calibration.txt')
     Copy-Item -LiteralPath (Join-Path $root 'workers/language-evaluation.txt') -Destination (Join-Path $destination 'evaluation.txt')
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'language-requirements.lock') -Destination $destination
+    foreach ($packageSet in $packages, $onnx) {
+        $name = if ($packageSet -eq $packages) { 'language' } else { 'onnx' }
+        Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $packageSet) 'requirements.lock') -Destination (Join-Path $destination "$name-requirements.lock")
+    }
 }
 
 Push-Location $root
@@ -160,8 +173,8 @@ try {
     }
     if ($Package) {
         $counter = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
-        $profile = if ($PublicPreview) { 'windows-x64-preview' } else { 'windows-x64' }
-        $output = Join-Path $root "artifacts/$profile-$counter"
+        $packageProfile = if ($PublicPreview) { 'windows-x64-preview' } else { 'windows-x64' }
+        $output = Join-Path $root "artifacts/$packageProfile-$counter"
         $outputCli = Join-Path $output 'cli'
         $outputServer = Join-Path $output 'server'
         $dist = @(
@@ -183,6 +196,23 @@ try {
                 '--self-contained', $selfContained, '--no-restore', '-o', $entry.Directory) + $isolated + $publishOptions)
             Copy-Backend $entry.Directory
         }
+        $perceptualPolicy = Join-Path $PSScriptRoot 'perceptual-calibration/perceptual-policy.json'
+        if (Test-Path -LiteralPath $perceptualPolicy -PathType Leaf) {
+            Copy-Item -LiteralPath $perceptualPolicy -Destination $outputCli
+        }
+        $precisionSource = Join-Path $PSScriptRoot 'precision-repair'
+        $precisionPresets = Join-Path $precisionSource 'presets'
+        if (Test-Path -LiteralPath $precisionPresets -PathType Container) {
+            $presets = @(Get-ChildItem -LiteralPath $precisionPresets -Filter '*.json' -File)
+            if ($presets.Count) {
+                $precisionTarget = Join-Path $output 'precision-recipes'
+                [void] [IO.Directory]::CreateDirectory($precisionTarget)
+                Copy-Item -LiteralPath (Join-Path $precisionSource 'Apply-VerifiedPrecisionRecipe.ps1') -Destination $precisionTarget
+                foreach ($preset in $presets) {
+                    Copy-Item -LiteralPath $preset.FullName -Destination $precisionTarget
+                }
+            }
+        }
         if ($PublicPreview) {
             foreach ($guide in 'LICENSE','INTEGRATIONS.md') {
                 Copy-Item -LiteralPath (Join-Path $root $guide) -Destination $output
@@ -190,19 +220,24 @@ try {
             Copy-Item -LiteralPath (Join-Path $root 'docs/WINDOWS_PREVIEW.md') -Destination (Join-Path $output 'README.md')
             $compat = Join-Path $output 'compat'
             [void][IO.Directory]::CreateDirectory($compat)
-            foreach ($helper in 'comfy_architectures.py','gpu_fit.py','paired_native.py','paired_denoisers.py',
-                'paired_extended.py','reference_evaluation.py','qwen_conditioning.py') {
+            $compatibilityFiles = 'comfy_architectures.py','gpu_fit.py','paired_native.py','paired_denoisers.py',
+                'paired_extended.py','reference_evaluation.py','qwen_conditioning.py'
+            foreach ($helper in $compatibilityFiles) {
                 Copy-Item -LiteralPath (Join-Path $root "workers/$helper") -Destination $compat
             }
             & (Join-Path $PSScriptRoot 'Write-PreviewNotices.ps1') -PackageDirectory $output
-            $zip = Join-Path $root "artifacts/TensorLathe-$profile-$counter.zip"
+            $zip = Join-Path $root "artifacts/TensorLathe-$packageProfile-$counter.zip"
             Write-Archive $output $zip
             return
         }
         Copy-LanguageBackend $output
         if ($Exl) {
-            $source = Join-Path $root '.deps/exl-cu128/packages'
-            foreach ($file in 'exllamav2/__init__.py','exllamav3/__init__.py','triton/runtime/tcc/tcc.exe') {
+            . (Join-Path $PSScriptRoot 'BackendPackages.ps1')
+            $source = Get-BackendPackagePath -Backend exl
+            if ((Get-FileHash -LiteralPath (Join-Path $source 'exllamav3/modules/mlp.py')).Hash -ine 'aa909a4802815337c14595b6503a7fe7181b509b04a8ca8a135a100a9cec48d6') {
+                throw 'Prepare the matching EXL3 runtime before packaging.'
+            }
+            foreach ($file in 'exllamav2/__init__.py','exllamav2_ext.pyd','exllamav3/__init__.py','triton/runtime/tcc/tcc.exe') {
                 if (!(Test-Path -LiteralPath (Join-Path $source $file) -PathType Leaf)) {
                     throw 'Prepare the EXL companion with eng/Prepare-DeploymentBackend.ps1 -Exl before packaging.'
                 }
@@ -245,7 +280,8 @@ try {
         }
         $registryWorker=Join-Path $output 'worker'
         New-Item -ItemType Directory -Path $registryWorker -Force | Out-Null
-        foreach ($file in $workerFiles) {
+        $trajectoryHelpers = 'qwen_speed_setup.py','qwen_modulation_cache.py','qwen_cfg_batching.py'
+        foreach ($file in ($workerFiles + $trajectoryHelpers)) {
             Copy-Item -LiteralPath (Join-Path $root "workers/$file") -Destination $registryWorker
         }
         $calibration = Join-Path $output 'calibration'

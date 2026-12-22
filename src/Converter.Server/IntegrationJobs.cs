@@ -5,11 +5,13 @@ using System.Threading.Channels;
 
 namespace ModelFormatConverter.Server;
 
-internal enum JobAction { Convert, Verify, CompareInRuntime, ImportLegacy, Download, MergeShards, RefineConvRot }
+internal enum JobAction { Convert, Verify, CompareInRuntime, ImportLegacy, Download, MergeShards, RefineConvRot, ConvertTinyVae, VerifyTinyVae }
 internal enum JobStatus { Queued, Running, Pausing, Paused, Completed, Failed }
 internal sealed record JobSpec(JobAction Action, ConversionRequest? Conversion = null, string? Source = null,
     string? Export = null, string? BaseModel = null, DevicePreference Device = DevicePreference.Auto, string? FileId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Patch = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Patch = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? FullPrecisionMatmul = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TinyVaePairRequest? Pair = null);
 internal sealed record JobView(Guid Id, JobAction Action, JobStatus Status, int Attempt, DateTimeOffset Created,
     DateTimeOffset Updated, ConversionProgress? Progress, string? Error, JsonElement? Result);
 internal sealed record JobRecord(JobSpec Spec, JobView View);
@@ -65,10 +67,25 @@ internal sealed class IntegrationJobs : BackgroundService
             request.GpuFit is { } fit && (request.Target != TargetFormat.Auto || fit.MaximumVramBytes <= 0 ||
                 fit.Width is < 256 or > 2048 || fit.Height is < 256 or > 2048 || fit.Width % 32 != 0 || fit.Height % 32 != 0))
             throw new ConversionException("Provide valid conversion settings and a file-size or GPU memory budget for automatic selection.");
+        if (request.ExactFp16Copies)
+            throw new ConversionException("Experimental exact FP16 copies are available only in the CLI.");
+        if (request.ConvRotThoroughOnly is not null)
+            throw new ConversionException("Selective Thorough INT8 ConvRot search is available only in the CLI.");
+        ConversionEngine.ValidateNvFp4Search(request);
+        ConversionEngine.ValidateExactBf16(request);
+        ConversionEngine.ValidateTestedPreference(request);
+        ConversionEngine.ValidateQ8Fallback(request);
+        ConversionEngine.ValidateFp8Fallback(request);
+        if (request.BFloat16Vae && (request.Target != TargetFormat.Float16 || request.Depth == SearchDepth.Fidelity))
+            throw new ConversionException("BF16 VAE requires a manual FP16 checkpoint export with Quick, Deep or Thorough search.");
+        if ((request.AdaptiveVae || request.GuardVaeRounding) &&
+            (request.BFloat16Vae || request.AdaptiveVae && request.GuardVaeRounding ||
+             request.Target != TargetFormat.Float16 || request.Depth == SearchDepth.Fidelity))
+            throw new ConversionException("Choose one VAE rounding option for manual FP16 with Quick, Deep or Thorough.");
         var matmul = request.FullPrecisionMatmul;
-        if (matmul is { Count: > 0 } && (request.Target != TargetFormat.Int8ConvRot || request.Depth == SearchDepth.Fidelity ||
-            request.GpuFit is not null || matmul.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > 2048)))
-            throw new ConversionException("Use manual INT8 ConvRot with Quick or Deep and exact floating-point matrix multiplication weight names.");
+        if (matmul is { Count: > 0 } && (!ConversionEngine.SupportsFloatMatmul(request) ||
+            matmul.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > 2048)))
+            throw new ConversionException("Use manual INT8, INT8 ConvRot or INT4 ConvRot with Quick, Deep or Thorough and exact weight names or *.");
         return request with { Source = _scope.Source(request.Source), Destination = _scope.Destination(request.Destination),
             Depth = request.GpuFit is null ? request.Depth : SearchDepth.Fidelity,
             EvaluationBase = request.EvaluationBase is null ? null : _scope.Source(request.EvaluationBase),
@@ -77,6 +94,31 @@ internal sealed class IntegrationJobs : BackgroundService
                 ? matmul.Select(name => name.Trim()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() : null,
             Preserve = (request.Preserve ?? []).Select(p => p?.Trim() ?? "").Where(p => p.Length > 0)
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() };
+    }
+
+    internal TinyVaePairRequest NormalizePair(TinyVaePairRequest? request)
+    {
+        if (request is null) throw new ConversionException("Choose a tiny VAE encoder, decoder and new export folder.");
+        string encoder = _scope.Source(request.Encoder);
+        string decoder = _scope.Source(request.Decoder);
+        string destination = _scope.Destination(request.Destination);
+        if (!IsComponent(encoder) || !IsComponent(decoder))
+            throw new ConversionException("Select two individual Safetensors files for the tiny VAE.");
+        // Bound the saved job even for stdio submissions, which have no HTTP body limit.
+        if (request.Family is { Length: > 16 } || (request.EncoderSha256 is null) != (request.DecoderSha256 is null) ||
+            !IsDigest(request.EncoderSha256) || !IsDigest(request.DecoderSha256))
+            throw new ConversionException("Check the tiny VAE family. Supply both 64-character SHA-256 digests or omit both.");
+        string? family = request.Family?.Trim().ToLowerInvariant();
+        if (family is not (null or "taesd" or "taesdxl" or "taesd3" or "taef1"))
+            throw new ConversionException("Choose taesd, taesdxl, taesd3 or taef1 for the tiny VAE family.");
+        return request with
+        {
+            Encoder = encoder, Decoder = decoder, Destination = destination, Family = family,
+            EncoderSha256 = request.EncoderSha256?.ToLowerInvariant(), DecoderSha256 = request.DecoderSha256?.ToLowerInvariant()
+        };
+
+        static bool IsComponent(string path) => path.EndsWith(".safetensors", StringComparison.OrdinalIgnoreCase) && File.Exists(path);
+        static bool IsDigest(string? value) => value is null || value.Length == 64 && value.All(char.IsAsciiHexDigit);
     }
 
     internal JobView Enqueue(JobSpec spec, Guid? requestId)
@@ -196,8 +238,19 @@ internal sealed class IntegrationJobs : BackgroundService
                 var request = spec.Conversion!;
                 if (job.View.Attempt > 1 && Directory.Exists(request.Destination))
                 {
-                    var report = ConversionEngine.Verify(request.Destination, token, _scope.Read);
-                    if (report.Source != request.Source || report.Depth != request.Depth ||
+                    var report = ConversionEngine.Verify(request.Destination, token: token, authorizeRead: _scope.Read);
+                    // Verify checks the selected recipe against the catalog and actual bytes.
+                    // Only a proven automatic match can change the saved VAE settings.
+                    if (report.Source != request.Source || report.Depth != request.Depth || report.ConvRotThoroughOnly is not null ||
+                        report.NvFp4Search != request.NvFp4Search ||
+                        report.ExactBf16 != request.ExactBf16 ||
+                        report.ExactFp16Copies != request.ExactFp16Copies ||
+                        report.PreferTestedComfyUi != request.PreferTestedComfyUi ||
+                        report.RoundQ8FallbackToFp16 != request.RoundQ8FallbackToFp16 ||
+                        report.RoundFp8FallbackToFp16 != request.RoundFp8FallbackToFp16 ||
+                        report.GuardVaeRounding != request.GuardVaeRounding ||
+                        (report.UsedTestedRecipe ? !request.PreferTestedComfyUi :
+                            report.BFloat16Vae != request.BFloat16Vae || report.AdaptiveVae != request.AdaptiveVae) ||
                         (request.Target != TargetFormat.Auto && report.Target != request.Target) ||
                         report.GpuFit?.Workload != request.GpuFit ||
                         request.MaximumBytes < report.OutputBytes || !report.Preserved.SequenceEqual(request.Preserve ?? []) ||
@@ -206,30 +259,38 @@ internal sealed class IntegrationJobs : BackgroundService
                     return report;
                 }
                 bool resume = job.View.Attempt > 1 && ConversionEngine.HasPartial(request.Destination);
-                return ConversionEngine.Run(request, resume, progress, token, _scope.Read);
+                return ConversionEngine.Run(request, resume, progress, token: token, authorizeRead: _scope.Read);
             case JobAction.Verify:
-                return ConversionEngine.Verify(spec.Export!, token, _scope.Read);
+                return ConversionEngine.Verify(spec.Export!, token: token, authorizeRead: _scope.Read);
+            case JobAction.ConvertTinyVae:
+                var pair = spec.Pair!;
+                return TinyVaePair.Run(pair, progress, token: token, authorizeRead: _scope.Read,
+                    authorizeWrite: path => _scope.PairWrite(path, pair.Destination), recover: job.View.Attempt > 1);
+            case JobAction.VerifyTinyVae:
+                return TinyVaePair.Verify(spec.Export!, token: token, authorizeRead: _scope.Read);
             case JobAction.CompareInRuntime:
-                return await RuntimeEvaluator.Run(spec.Export!, spec.BaseModel, spec.Device, progress, token, _scope.Read);
+                return await RuntimeEvaluator.Run(spec.Export!, spec.BaseModel, spec.Device, progress, token: token, authorizeRead: _scope.Read);
             case JobAction.ImportLegacy:
                 return await LegacyImporter.Import(spec.Source!, spec.Export!, token);
             case JobAction.Download:
                 return await OnlineModelDownloader.Run(new(spec.Source!, spec.Export!, spec.FileId), progress, token);
             case JobAction.MergeShards:
-                return OnlineModelDownloader.MergeLocal(spec.Source!, spec.Export!, progress, token, _scope.Read);
+                return OnlineModelDownloader.MergeLocal(spec.Source!, spec.Export!, progress, token: token, authorizeRead: _scope.Read);
             case JobAction.RefineConvRot:
                 if (job.View.Attempt > 1 && Directory.Exists(spec.Export!))
                 {
-                    var refined = ConversionEngine.Verify(spec.Export!, token, _scope.Read);
-                    var baseline = ConversionEngine.Verify(spec.Source!, token, _scope.Read);
+                    var refined = ConversionEngine.Verify(spec.Export!, token: token, authorizeRead: _scope.Read);
+                    var baseline = ConversionEngine.Verify(spec.Source!, token: token, authorizeRead: _scope.Read);
                     using var patch = File.OpenRead(spec.Patch!);
                     if (patch.Length > 65L * 1024 * 1024 + 8 ||
                         refined.CodeRefinement is not { } receipt || receipt.BaselineSha256 != baseline.ArtifactSha256 ||
-                        receipt.PatchSha256 != Convert.ToHexStringLower(SHA256.HashData(patch)))
+                        receipt.PatchSha256 != Convert.ToHexStringLower(SHA256.HashData(patch)) ||
+                        !(refined.FullPrecisionMatmul ?? []).SequenceEqual(spec.FullPrecisionMatmul ?? [], StringComparer.Ordinal))
                         throw new ConflictException("The completed refinement does not belong to the saved job.");
                     return refined;
                 }
-                return ConvRotRefinement.Apply(spec.Source!, spec.Patch!, spec.Export!, progress, token, _scope.Read);
+                return ConvRotRefinement.Apply(spec.Source!, spec.Patch!, spec.Export!, progress, token: token, authorizeRead: _scope.Read,
+                    fullPrecisionMatmul: spec.FullPrecisionMatmul);
             default: throw new ConversionException("The job action is unknown.");
         }
     }
@@ -237,7 +298,8 @@ internal sealed class IntegrationJobs : BackgroundService
     private JobSpec Validate(JobSpec job) => job.Action switch
     {
         JobAction.Convert => job with { Conversion = Normalize(job.Conversion!) },
-        JobAction.Verify => job with { Export = _scope.ExistingExport(job.Export!) },
+        JobAction.ConvertTinyVae => job with { Pair = NormalizePair(job.Pair) },
+        JobAction.Verify or JobAction.VerifyTinyVae => job with { Export = _scope.ExistingExport(job.Export!) },
         JobAction.CompareInRuntime when Enum.IsDefined(job.Device) => job with
         {
             Export = _scope.ExistingExport(job.Export!), BaseModel = job.BaseModel is null ? null : _scope.Source(job.BaseModel)
@@ -252,14 +314,33 @@ internal sealed class IntegrationJobs : BackgroundService
         {
             Source = _scope.RefinementInput(job.Source!, baseline: true),
             Patch = _scope.RefinementInput(job.Patch!, baseline: false),
-            Export = _scope.Destination(job.Export!)
+            Export = _scope.Destination(job.Export!),
+            FullPrecisionMatmul = RefinementMatmul(job.FullPrecisionMatmul)
         },
         _ => throw new ConversionException("The job settings are invalid.")
     };
 
-    private static string ExportPath(JobSpec job) => job.Conversion?.Destination ?? job.Export!;
+    private static string[]? RefinementMatmul(IReadOnlyList<string>? names)
+    {
+        var selection = ConvRotRefinement.NormalizeMatmul(names);
+        // MCP stdio bypasses the HTTP transport limit. Bound the persisted list, including JSON escaping,
+        // before enqueueing. Reject large character counts before allocating an encoded copy.
+        const int limit = IntegrationOperations.MaxRequestBodyBytes;
+        if (selection is not null && (selection.Sum(name => name.Length) > limit ||
+            JsonSerializer.SerializeToUtf8Bytes(selection, ConverterJson.Options).Length > limit))
+            throw new ConversionException("The serialized fullPrecisionMatmul list exceeds 256 KiB. Select fewer exact weight names.");
+        return selection;
+    }
+
+    private static string ExportPath(JobSpec job) => job.Action switch
+    {
+        JobAction.Convert => job.Conversion!.Destination,
+        JobAction.ConvertTinyVae => job.Pair!.Destination,
+        _ => job.Export!
+    };
     private static bool WritesNewFolder(JobAction action) =>
-        action is JobAction.Convert or JobAction.ImportLegacy or JobAction.Download or JobAction.MergeShards or JobAction.RefineConvRot;
+        action is JobAction.Convert or JobAction.ImportLegacy or JobAction.Download or JobAction.MergeShards or
+            JobAction.RefineConvRot or JobAction.ConvertTinyVae;
 
     private JobView Queue(JobRecord job)
     {

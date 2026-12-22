@@ -2,13 +2,12 @@
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workers"))
 from paired_native import comfy_runtime
 from reference_evaluation import difference, fingerprint
-
 
 CALIBRATION = (
     "A brass compass beside a paper map on a wooden desk, overhead sunlight.",

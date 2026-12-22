@@ -20,9 +20,9 @@ if ($isAdmin -or !($tokenGroups -match ',"S-1-16-8192",') -or ($RequireNonAdminA
 }
 if ($RequireNonAdminAccount) {
     $profileKey = "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($identity.User.Value)"
-    $profile = [Microsoft.Win32.Registry]::GetValue($profileKey, 'ProfileImagePath', $null)
-    if (!$profile -or $env:USERPROFILE -ine $profile) { throw 'The child does not have its own Windows user profile.' }
-    $profilePrefix = [IO.Path]::TrimEndingDirectorySeparator($profile) + [IO.Path]::DirectorySeparatorChar
+    $installedProfile = [Microsoft.Win32.Registry]::GetValue($profileKey, 'ProfileImagePath', $null)
+    if (!$installedProfile -or $env:USERPROFILE -ine $installedProfile) { throw 'The child does not have its own Windows user profile.' }
+    $profilePrefix = [IO.Path]::TrimEndingDirectorySeparator($installedProfile) + [IO.Path]::DirectorySeparatorChar
     foreach ($folder in $env:APPDATA, $env:LOCALAPPDATA, $env:TEMP, $env:TMP,
         [Environment]::GetFolderPath('LocalApplicationData', 'DoNotVerify'),
         [Environment]::GetFolderPath('DesktopDirectory', 'DoNotVerify'),
@@ -77,7 +77,7 @@ public static class TensorLatheInstallerState {
 }
 '@
 
-function Get-UninstallEntries([Microsoft.Win32.RegistryHive] $Hive) {
+function Get-UninstallEntry([Microsoft.Win32.RegistryHive] $Hive) {
     foreach ($view in 'Registry64', 'Registry32') {
         $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($Hive, $view)
         try {
@@ -125,7 +125,7 @@ function Get-MsiProductCode([string] $Path) {
     }
 }
 
-function Get-TensorLatheServices {
+function Get-TensorLatheService {
     Get-CimInstance -ClassName Win32_Service -Filter (
         "Name LIKE '%TensorLathe%' OR Name LIKE '%ModelFormatConverter%' OR " +
         "PathName LIKE '%TensorLathe%' OR PathName LIKE '%ModelFormatConverter%'"
@@ -210,7 +210,7 @@ function Assert-InstalledPayload($Expected, [bool] $ExpectDesktopShortcut = $fal
 function Assert-NoMachineInstall([string] $CurrentUserProduct) {
     # Windows Installer can publish a standard Add/Remove Programs record even
     # for a per-user context. The caller checks the native product context first.
-    $unexpectedUninstall = @(Get-UninstallEntries 'LocalMachine' | Where-Object {
+    $unexpectedUninstall = @(Get-UninstallEntry 'LocalMachine' | Where-Object {
         !$CurrentUserProduct -or $_.Code -ine $CurrentUserProduct -or $_.WindowsInstaller -ne 1 -or
         $_.Uninstall.IndexOf($CurrentUserProduct, [StringComparison]::OrdinalIgnoreCase) -lt 0
     })
@@ -219,7 +219,7 @@ function Assert-NoMachineInstall([string] $CurrentUserProduct) {
         installDirectory = Test-Path -LiteralPath $machineInstallRoot
         shortcut = Test-Path -LiteralPath $machineShortcut
         desktopShortcut = Test-Path -LiteralPath $machineDesktopShortcut
-        services = @(Get-TensorLatheServices | Select-Object -ExpandProperty Name)
+        services = @(Get-TensorLatheService | Select-Object -ExpandProperty Name)
         registryMarker = [Microsoft.Win32.Registry]::GetValue("HKEY_LOCAL_MACHINE\$installerKey", 'StartMenuShortcut', $null)
     }
     if ($machineState.Values | Where-Object { $_ }) {
@@ -253,7 +253,7 @@ function Assert-InstalledCli([string] $Format) {
 }
 
 function Assert-CleanLocalInstall {
-    if ((Get-UninstallEntries 'CurrentUser') -or (Test-Path -LiteralPath $installRoot) -or (Test-Path -LiteralPath $shortcut) -or
+    if ((Get-UninstallEntry 'CurrentUser') -or (Test-Path -LiteralPath $installRoot) -or (Test-Path -LiteralPath $shortcut) -or
         (Test-Path -LiteralPath $desktopShortcut) -or
         [Microsoft.Win32.Registry]::GetValue("HKEY_CURRENT_USER\$installerKey", 'StartMenuShortcut', $null)) {
         throw 'TensorLathe is already present, or uninstall did not remove its files, shortcut and registration.'
@@ -295,11 +295,11 @@ try {
             if ($format -eq 'msi') {
                 $arguments = @('/i', $msi, '/qn', '/norestart', '/L*v', (Join-Path $logs "$name-install.log"))
                 if ($case.Desktop) { $arguments += 'INSTALLDESKTOPSHORTCUT=1' }
-                Invoke-Installer $msiexec $arguments "$name install"
+                Invoke-Installer -File $msiexec -Arguments $arguments -Phase "$name install"
             } else {
                 $arguments = @('/quiet', '/log', (Join-Path $logs "$name-install.log"))
                 if ($case.Desktop) { $arguments += '/desktopshortcut' }
-                Invoke-Installer $setup $arguments "$name install"
+                Invoke-Installer -File $setup -Arguments $arguments -Phase "$name install"
             }
             if ([TensorLatheInstallerState]::Read($productCode, 2) -ne '5' -or
                 [TensorLatheInstallerState]::Read($productCode, 2, 'ProductName') -cne 'TensorLathe' -or
@@ -315,7 +315,7 @@ try {
             Assert-InstalledCli $name
         } finally {
             if ($null -ne [TensorLatheInstallerState]::Read($productCode, 2)) {
-                Invoke-Installer $msiexec @('/x', $productCode, '/qn', '/norestart', '/L*v', (Join-Path $logs "$name-uninstall.log")) "$name uninstall"
+                Invoke-Installer -File $msiexec -Arguments @('/x', $productCode, '/qn', '/norestart', '/L*v', (Join-Path $logs "$name-uninstall.log")) -Phase "$name uninstall"
             }
         }
         Assert-CleanLocalInstall
@@ -330,10 +330,10 @@ try {
             installedPayloadFiles = $expected.Count
             uninstalled = $true
         })
-        Write-Host "PASS $name install and uninstall as a non-elevated Windows user. All $($expected.Count) payload hashes matched."
+        Write-Information -InformationAction Continue "PASS $name install and uninstall as a non-elevated Windows user. All $($expected.Count) payload hashes matched."
     }
     $machineLog = Join-Path $logs 'msi-machine-install-rejected.log'
-    Invoke-Installer $msiexec @('/i', $msi, 'ALLUSERS=1', '/qn', '/norestart', '/L*v', $machineLog) 'MSI machine-wide request' 1603
+    Invoke-Installer -File $msiexec -Arguments @('/i', $msi, 'ALLUSERS=1', '/qn', '/norestart', '/L*v', $machineLog) -Phase 'MSI machine-wide request' -ExpectedExitCode 1603
     if (!(Select-String -LiteralPath $machineLog -SimpleMatch 'TensorLathe can only be installed for your user account.' -Quiet)) {
         throw 'The MSI machine-wide request failed for a reason other than the authored per-user restriction.'
     }
@@ -345,7 +345,7 @@ try {
         }
     }
     $machineInstallRejected = $true
-    Write-Host 'PASS the MSI blocked ALLUSERS=1 through its per-user launch condition and left no install state.'
+    Write-Information -InformationAction Continue 'PASS the MSI blocked ALLUSERS=1 through its per-user launch condition and left no install state.'
 } finally {
     [ordered]@{
         schema = 1

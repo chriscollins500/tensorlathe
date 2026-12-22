@@ -1,0 +1,8 @@
+# Windows x64, CPython 3.12. Loaded alongside the language packages.
+flatbuffers==25.12.19 --hash=sha256:7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4
+ml-dtypes==0.5.4 --hash=sha256:c1a953995cccb9e25a4ae19e34316671e4e2edaebe4cf538229b1fc7109087b7
+onnx==1.24.0 --hash=sha256:98c0b35d11f6d458467e133c577e8787333035b21ca43f3d8d39324e57ea4802
+onnx-ir==1.2.0 --hash=sha256:4dc1fd6db7e4686ba8ac6d69768236f32ac1356fa87bc0499c670d19d661f93f
+onnxruntime==1.32.0 --hash=sha256:efe7456952c243a05a53d5b8732953625144642c2f3989094277f6217f0c0c40
+onnxscript==0.7.0 --hash=sha256:5b356907d4501e9919f8599c91d8da967406a37b1fac2b40caa55a49acf242ea
+torchvision @ https://download.pytorch.org/whl/cpu/torchvision-0.29.1%2Bcpu-cp312-cp312-win_amd64.whl --hash=sha256:361f943872f7763807912cc51d621f0172e8d481792f8c6f3fe1f63838a29e0c

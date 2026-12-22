@@ -1,13 +1,21 @@
 """Measure HiDream O1 layer restoration on the first calibrated denoising step."""
 
 import argparse
-from importlib.metadata import version
 import json
-from pathlib import Path
 import sys
+from importlib.metadata import version
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workers"))
-from paired_native import CASES, PRESETS, comfy_runtime, load_state_model, mapped_weights, prepare_sampler, release
+from paired_native import (
+    CASES,
+    PRESETS,
+    comfy_runtime,
+    load_state_model,
+    mapped_weights,
+    prepare_sampler,
+    release,
+)
 from reference_evaluation import difference, fingerprint
 
 LAYER = "model.language_model.layers."
@@ -56,7 +64,7 @@ def first_step(args, state, metadata, modules):
             raise ValueError("Expected one calibrated first-step prediction.")
         return trace[0]
     finally:
-        model = clip = vae = generate = None
+        del model, clip, vae, generate
         release(model_management)
 
 

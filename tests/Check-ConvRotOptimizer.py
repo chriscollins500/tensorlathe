@@ -1,12 +1,11 @@
 """Compare the real code sweep with an independently enumerated reference."""
 
-import sys
 import runpy
+import sys
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
 import torch
-
 
 root = Path(__file__).resolve().parents[1]
 optimizer = runpy.run_path(str(root / "eng/Refine-ConvRot.py"))
@@ -19,7 +18,7 @@ for _ in range(24):
     desired = q.float() + torch.randn((7,), generator=g)
     response = q.float() @ design.T + torch.randn((6,), generator=g)
 
-    def loss(codes):
+    def loss(codes, *, response=response, design=design, ridge=ridge, desired=desired):
         values = codes.float()
         return (response - values @ design.T).square().sum().item() + ridge * (values - desired).square().sum().item()
 

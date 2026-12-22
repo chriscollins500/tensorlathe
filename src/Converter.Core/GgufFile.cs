@@ -102,27 +102,28 @@ internal static class GgufFile
             "general.alignment", "general.file_type", "general.quantization_version",
             "split.no", "split.count", "split.tensors.count", MixedPolicyKey
         };
+        // Normalize architecture aliases on an unquantized GGUF source as well.
+        if (target == TargetFormat.GgufF16) replaced.Add("general.architecture");
         var copy = input.GgufMetadata.Where(m => !replaced.Contains(m.Key)).ToList();
-        if (input.Container == ModelContainer.Safetensors)
-        {
+        if (input.Container == ModelContainer.Safetensors || target == TargetFormat.GgufF16)
             copy.Add(StringMetadata("general.architecture", Architecture(input.Architecture) ??
                 throw new ConversionException("The ComfyUI-GGUF loader has no matching architecture ID.")));
+        if (input.Container == ModelContainer.Safetensors)
             copy.Add(StringMetadata("general.name", System.IO.Path.GetFileNameWithoutExtension(input.Path)));
-        }
         copy.Add(UintMetadata("general.alignment", DefaultAlignment));
         if (target != TargetFormat.MxFp4Gguf)
             copy.Add(UintMetadata("general.file_type", target switch
             {
-                TargetFormat.Q8_0 => 7, TargetFormat.Q2_K => 10, TargetFormat.Q3_K => 11,
-                TargetFormat.Q3_K_M => 12, TargetFormat.Q4_K => 14, TargetFormat.Q4_K_M => 15,
-                TargetFormat.Q5_K => 16, TargetFormat.Q5_K_M => 17, TargetFormat.Q6_K => 18,
-                TargetFormat.IQ2_XXS => 19, TargetFormat.IQ2_XS => 20, TargetFormat.IQ4_NL => 25,
-                TargetFormat.IQ3_S => 26, TargetFormat.IQ2_S => 28, TargetFormat.IQ4_XS => 30,
+                TargetFormat.GgufF16 => 1, TargetFormat.GgufQ80 => 7, TargetFormat.GgufQ2K => 10, TargetFormat.GgufQ3K => 11,
+                TargetFormat.GgufQ3KM => 12, TargetFormat.GgufQ4K => 14, TargetFormat.GgufQ4KM => 15,
+                TargetFormat.GgufQ5K => 16, TargetFormat.GgufQ5KM => 17, TargetFormat.GgufQ6K => 18,
+                TargetFormat.GgufIQ2XXS => 19, TargetFormat.GgufIQ2XS => 20, TargetFormat.GgufIQ4NL => 25,
+                TargetFormat.GgufIQ3S => 26, TargetFormat.GgufIQ2S => 28, TargetFormat.GgufIQ4XS => 30,
                 _ => throw new ConversionException("Unknown GGUF encoding.")
             }));
         if (FormatLabels.IsMixedGguf(target))
             copy.Add(StringMetadata(MixedPolicyKey, "diffusion-projections/v1"));
-        copy.Add(UintMetadata("general.quantization_version", 2));
+        if (target != TargetFormat.GgufF16) copy.Add(UintMetadata("general.quantization_version", 2));
         writer.Write(0x46554747u);
         writer.Write(Version);
         writer.Write((ulong)tensors.Count);
@@ -144,6 +145,23 @@ internal static class GgufFile
         int size = checked((int)Align(stream.Length, DefaultAlignment));
         stream.SetLength(size);
         return stream.ToArray();
+    }
+
+    internal static void VerifyDiffusionF16(BinaryInput artifact, ConversionReport report)
+    {
+        if (report.Kind != ArtifactKind.DiffusionModel || report.ArtifactFile != "model.gguf" ||
+            report.Requantized || artifact.Container != ModelContainer.Gguf || artifact.AlreadyQuantized ||
+            Architecture(report.Architecture) is not { } expected ||
+            artifact.Metadata.GetValueOrDefault("general.architecture") != expected ||
+            !artifact.GgufMetadata.Any(m => m.Key == "general.file_type" && m.Kind == 4 &&
+                BinaryPrimitives.ReadUInt32LittleEndian(m.Payload) == 1) ||
+            artifact.GgufMetadata.Any(m => m.Key is "general.quantization_version" or MixedPolicyKey) ||
+            report.Preserved is null || artifact.Tensors.Any(t => t.GgmlType != 1 &&
+                (t.GgmlType != 0 || report.Preserved.Count == 0)) ||
+            report.WeightEvidence is not { Count: > 0 } casts ||
+            casts.Count > artifact.Tensors.Count(t => t.GgmlType == 1) ||
+            casts.Any(c => c is not { Encoding: "F16", CastExact: not null, Samples: > 0 }))
+            throw new ConversionException("The diffusion FP16 GGUF layout or cast evidence does not match the report.");
     }
 
     internal static (int BlockWidth, int Bytes, double Bits) Layout(int type) => type switch
@@ -176,18 +194,19 @@ internal static class GgufFile
     internal static int FromFloat(string dtype) => dtype switch { "F32" => 0, "F16" => 1, "BF16" => 30, _ => -1 };
     internal static int TargetType(TargetFormat f) => f switch
     {
-        TargetFormat.Q8_0 => 8, TargetFormat.Q6_K => 14, TargetFormat.Q5_K => 13,
-        TargetFormat.Q5_K_M => 13, TargetFormat.Q4_K or TargetFormat.Q4_K_M => 12,
-        TargetFormat.Q3_K or TargetFormat.Q3_K_M => 11, TargetFormat.Q2_K => 10,
-        TargetFormat.IQ2_XXS => 16, TargetFormat.IQ2_XS => 17, TargetFormat.IQ4_NL => 20,
-        TargetFormat.IQ3_S => 21, TargetFormat.IQ2_S => 22, TargetFormat.IQ4_XS => 23, TargetFormat.MxFp4Gguf => 39,
+        TargetFormat.GgufF16 => 1,
+        TargetFormat.GgufQ80 => 8, TargetFormat.GgufQ6K => 14, TargetFormat.GgufQ5K => 13,
+        TargetFormat.GgufQ5KM => 13, TargetFormat.GgufQ4K or TargetFormat.GgufQ4KM => 12,
+        TargetFormat.GgufQ3K or TargetFormat.GgufQ3KM => 11, TargetFormat.GgufQ2K => 10,
+        TargetFormat.GgufIQ2XXS => 16, TargetFormat.GgufIQ2XS => 17, TargetFormat.GgufIQ4NL => 20,
+        TargetFormat.GgufIQ3S => 21, TargetFormat.GgufIQ2S => 22, TargetFormat.GgufIQ4XS => 23, TargetFormat.MxFp4Gguf => 39,
         _ => throw new ConversionException("Unsupported GGUF target.")
     };
 
     internal static int MixedHigherType(TargetFormat format) => format switch
     {
-        TargetFormat.Q3_K_M => 13,
-        TargetFormat.Q4_K_M or TargetFormat.Q5_K_M => 14,
+        TargetFormat.GgufQ3KM => 13,
+        TargetFormat.GgufQ4KM or TargetFormat.GgufQ5KM => 14,
         _ => throw new ConversionException("Unknown mixed GGUF preset.")
     };
 

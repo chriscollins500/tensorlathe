@@ -2,22 +2,28 @@
 
 import gc
 import os
-from pathlib import Path
 import re
 import stat
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import onnx
 import onnxruntime as ort
-from PIL import Image, ImageDraw
 import torch
-from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText, AutoProcessor, AutoTokenizer, GenerationConfig
+from language_backend import load_local
+from PIL import Image, ImageDraw
+from transformers import (
+    AutoConfig,
+    AutoModelForCausalLM,
+    AutoModelForImageTextToText,
+    AutoProcessor,
+    AutoTokenizer,
+    GenerationConfig,
+)
 from transformers.exporters import OnnxConfig, OnnxExporter
 
-
-OPTIONS = dict(trust_remote_code=False, local_files_only=True)
 MODEL_GRAPH = "model.onnx"
 VISION_GRAPH = "vision.onnx"
 MEDIA_SIZE = 224
@@ -93,10 +99,10 @@ def decoder_probes(decoder, encoder, config, processor):
             stacked = torch.zeros((layer_count, 1, hidden), dtype=torch.float16)
         else:
             rows = (MEDIA_SIZE // config.vision_config.patch_size)**2
-            features_parts, stacked_parts = zip(*(encoder(segment.to(torch.float16)) for segment in pixels.split(rows)))
+            features_parts, stacked_parts = zip(*(encoder(segment.to(torch.float16)) for segment in pixels.split(rows)), strict=True)
             features, stacked = with_null_row(torch.cat(features_parts), torch.cat(stacked_parts, dim=1))
-        inputs = dict(input_ids=values["input_ids"], attention_mask=values["attention_mask"],
-                      position_ids=positions, media_indices=indices, vision=features, deepstack=stacked)
+        inputs = {"input_ids": values["input_ids"], "attention_mask": values["attention_mask"],
+                      "position_ids": positions, "media_indices": indices, "vision": features, "deepstack": stacked}
         reference = decoder(**inputs).float().reshape(-1).numpy().copy()
         yield ({name: tensor.numpy().copy() for name, tensor in inputs.items()}, reference)
 
@@ -110,7 +116,7 @@ def prompt(processor, text, image=None, video=None):
 
 
 def vision_inputs(processor, text, image=None, video=None):
-    kwargs = dict(text=[prompt(processor, text, image, video)], return_tensors="pt")
+    kwargs = {"text": [prompt(processor, text, image, video)], "return_tensors": "pt"}
     if image is not None:
         kwargs.update(images=[image.convert("RGB").resize((MEDIA_SIZE, MEDIA_SIZE))], images_kwargs={"do_resize": False})
     if video is not None:
@@ -192,14 +198,14 @@ def pack_int8(directory):
 
 
 def export(source: Path, output: Path, encoding: str):
-    config = AutoConfig.from_pretrained(source, **OPTIONS)
+    config = load_local(AutoConfig.from_pretrained, source)
     has_vision = config.model_type == VISION_FAMILY
     decoder_int8 = encoding == VISION_INT8
     if decoder_int8 and not has_vision:
         raise ValueError("The low-VRAM multimodal ONNX recipe requires Qwen3-VL.")
     dtype = torch.float16 if encoding in {"onnx-fp16", VISION_INT8} else torch.float32
     loader = AutoModelForImageTextToText if has_vision else AutoModelForCausalLM
-    model = loader.from_pretrained(source, **OPTIONS, use_safetensors=True, attn_implementation="eager", dtype=dtype).eval()
+    model = load_local(loader.from_pretrained, source, use_safetensors=True, attn_implementation="eager", dtype=dtype).eval()
     output.mkdir(exist_ok=True)
     sequence = torch.export.Dim.AUTO
     probes = []
@@ -207,7 +213,7 @@ def export(source: Path, output: Path, encoding: str):
         if has_vision:
             from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLTextModel
 
-            processor = AutoProcessor.from_pretrained(source, **OPTIONS)
+            processor = load_local(AutoProcessor.from_pretrained, source)
             values = vision_inputs(processor, "Name the background color in one word.", image=sample_image("red"))
             positions, indices = media_positions(config, values)
             pixels = values["pixel_values"].to(dtype)
@@ -221,15 +227,15 @@ def export(source: Path, output: Path, encoding: str):
             try:
                 if decoder_int8:
                     probes.extend(decoder_probes(decoder, encoder, config, processor))
-                save_graph(decoder, dict(input_ids=values["input_ids"], attention_mask=values["attention_mask"],
-                    position_ids=positions, media_indices=indices, vision=features, deepstack=deepstack), output, MODEL_GRAPH,
-                    dict(input_ids={1: sequence}, attention_mask={1: sequence}, position_ids={2: sequence},
-                         media_indices={1: sequence}, vision={0: media}, deepstack={1: media}))
+                save_graph(decoder, {"input_ids": values["input_ids"], "attention_mask": values["attention_mask"],
+                    "position_ids": positions, "media_indices": indices, "vision": features, "deepstack": deepstack}, output, MODEL_GRAPH,
+                    {"input_ids": {1: sequence}, "attention_mask": {1: sequence}, "position_ids": {2: sequence},
+                         "media_indices": {1: sequence}, "vision": {0: media}, "deepstack": {1: media}})
             finally:
                 Qwen3VLTextModel._deepstack_process = original
             del encoder, decoder
         else:
-            tokenizer = AutoTokenizer.from_pretrained(source, **OPTIONS)
+            tokenizer = load_local(AutoTokenizer.from_pretrained, source)
             values = tokenizer("The most common color for a stop sign is", return_tensors="pt")
             decoder = TextDecoder(model).eval()
             if encoding == "onnx-int8":
@@ -237,8 +243,8 @@ def export(source: Path, output: Path, encoding: str):
                     inputs = dict(tokenizer(text, return_tensors="pt"))
                     reference = decoder(**inputs).float().reshape(-1).numpy().copy()
                     probes.append(({key: value.numpy() for key, value in inputs.items()}, reference))
-            save_graph(decoder, dict(input_ids=values["input_ids"], attention_mask=values["attention_mask"]),
-                       output, MODEL_GRAPH, dict(input_ids={1: sequence}, attention_mask={1: sequence}), optimize=True)
+            save_graph(decoder, {"input_ids": values["input_ids"], "attention_mask": values["attention_mask"]},
+                       output, MODEL_GRAPH, {"input_ids": {1: sequence}, "attention_mask": {1: sequence}}, optimize=True)
             del decoder
     del model
     gc.collect()
@@ -308,11 +314,11 @@ def check_logits(directory, probes):
 
 class Inference:
     def __init__(self, directory, threads, cuda=False):
-        self.config = AutoConfig.from_pretrained(directory, **OPTIONS)
+        self.config = load_local(AutoConfig.from_pretrained, directory)
         self.has_vision = self.config.model_type == VISION_FAMILY
-        self.processor = (AutoProcessor if self.has_vision else AutoTokenizer).from_pretrained(directory, **OPTIONS)
+        self.processor = load_local((AutoProcessor if self.has_vision else AutoTokenizer).from_pretrained, directory)
         tokenizer = self.processor.tokenizer if self.has_vision else self.processor
-        eos = GenerationConfig.from_pretrained(directory, local_files_only=True).eos_token_id \
+        eos = load_local(GenerationConfig.from_pretrained, directory, local_files_only=True).eos_token_id \
             if (directory / "generation_config.json").is_file() else tokenizer.eos_token_id
         self.eos_ids = set(eos if isinstance(eos, list) else [eos])
         graphs = [MODEL_GRAPH, VISION_GRAPH] if self.has_vision else [MODEL_GRAPH]
@@ -363,7 +369,7 @@ class Inference:
                 if media_count <= 0 or media_count != vision.shape[0] - 1:
                     raise RuntimeError("ONNX vision embeddings do not match the processor's media tokens.")
                 encoded = len(batches)
-            media = dict(position_ids=positions.numpy(), media_indices=indices.numpy(), vision=vision, deepstack=stacked)
+            media = {"position_ids": positions.numpy(), "media_indices": indices.numpy(), "vision": vision, "deepstack": stacked}
         else:
             if image is not None or video is not None:
                 raise ValueError("This ONNX package contains a text model.")

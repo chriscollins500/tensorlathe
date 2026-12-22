@@ -23,7 +23,7 @@ public static partial class OnlineModelDownloader
     private sealed record Job(string Key);
 
     public static async Task<OnlineModelMatch> MatchLocalFile(string url, string fileId, string source,
-        CancellationToken token = default, Action<string>? authorizeRead = null)
+        Action<string>? authorizeRead = null, CancellationToken token = default)
     {
         var (listing, choices) = await OnlineModelCatalog.Resolve(url, token);
         var choice = choices.SingleOrDefault(item => item.Option.Id == fileId);
@@ -85,7 +85,7 @@ public static partial class OnlineModelDownloader
             }
             inputs.AddRange(assembly.Proofs);
             shards = assembly.Shards.Count;
-            assembly.FinalizeWeights();
+            assembly.FinalizeWeights(token);
             output = assembly.ResultProof(selection.Option.Name, token);
             var report = Describe(output);
             stage.Record(report, token);
@@ -108,7 +108,8 @@ public static partial class OnlineModelDownloader
     }
 
     public static ModelAcquisition MergeLocal(string source, string destination,
-        IProgress<ConversionProgress>? progress = null, CancellationToken token = default, Action<string>? authorizeRead = null)
+        IProgress<ConversionProgress>? progress = null, Action<string>? authorizeRead = null,
+        CancellationToken token = default)
     {
         destination = Destination(destination);
         using var input = BinaryInput.Open(source, authorize: authorizeRead);
@@ -139,7 +140,7 @@ public static partial class OnlineModelDownloader
                 throw new ConversionException($"The copied model configuration differs from {name}.");
             companions.Add(new(name, new FileInfo(target).Length, sha));
         }
-        assembly.FinalizeWeights();
+        assembly.FinalizeWeights(token);
         var weights = assembly.ResultProof(model, token);
         var report = new ModelAcquisition(Schema, "Local files", input.Path, indexHash, model, weights.Sha256, weights.Bytes,
             assembly.Shards.Count, [new(input.Path, new FileInfo(input.Path).Length, indexHash), .. assembly.Proofs], companions);
@@ -272,6 +273,7 @@ public static partial class OnlineModelDownloader
             throw new ConversionException("The staged download or merged weights must be an ordinary file with one filesystem link.");
     }
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetFileInformationByHandle(SafeFileHandle file, out WindowsFileInformation information);
@@ -361,7 +363,7 @@ public static partial class OnlineModelDownloader
         internal void Record(ModelAcquisition report, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            ConversionEngine.WriteJson(Path.Combine(Result, ReportName), report);
+            ConversionEngine.WriteJson(Path.Combine(Result, ReportName), report, token);
         }
 
         internal ModelAcquisition Publish(ModelAcquisition report, IProgress<ConversionProgress>? progress, CancellationToken token)
@@ -388,7 +390,7 @@ public static partial class OnlineModelDownloader
         private void ClearWork(ModelAcquisition report)
         {
             ConversionEngine.RejectLink(Work);
-            var allowed = report.Inputs.Select(x => Path.GetFileName(x.File)).Where(x => x.EndsWith(".index.json")).ToHashSet();
+            var allowed = report.Inputs.Select(x => Path.GetFileName(x.File)).Where(x => x.EndsWith(".index.json", StringComparison.Ordinal)).ToHashSet();
             for (int i = 0; i < report.Shards; i++) allowed.Add($"shard-{i:D4}.json");
             var work = Directory.GetFileSystemEntries(Work);
             foreach (string file in work)

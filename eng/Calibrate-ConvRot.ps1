@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('wan22_5b','hunyuan_video15','qwen','z_image')][string]$Family,
     [Parameter(Mandatory)][string]$Baseline,
-    [Parameter(Mandatory)][string]$Profile,
+    [Parameter(Mandatory)][Alias('Profile')][string]$ProfilePath,
     [Parameter(Mandatory)][string]$Destination,
     [string]$Workspace,
     [string]$Cli,
@@ -16,12 +16,12 @@ $ErrorActionPreference = 'Stop'
 $Family = $Family.ToLowerInvariant()
 $Device = $Device.ToLowerInvariant()
 $Baseline = (Resolve-Path -LiteralPath $Baseline).Path
-$Profile = (Resolve-Path -LiteralPath $Profile).Path
+$ProfilePath = (Resolve-Path -LiteralPath $ProfilePath).Path
 $Destination = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Destination))
 if ((Test-Path -LiteralPath $Destination) -or !(Test-Path -LiteralPath (Split-Path -Parent $Destination) -PathType Container)) {
     throw 'Choose a new export folder with an existing parent directory.'
 }
-$configuration = Get-Content -LiteralPath $Profile -Raw | ConvertFrom-Json
+$configuration = Get-Content -LiteralPath $ProfilePath -Raw | ConvertFrom-Json
 $python = (Resolve-Path -LiteralPath $configuration.comfyPython).Path
 $packages = (Resolve-Path -LiteralPath $configuration.comfySitePackages).Path
 if (!$Cli) {
@@ -48,7 +48,7 @@ $patch = Join-Path $Workspace $patchName
 $measure = Join-Path $PSScriptRoot 'Measure-Trajectory.py'
 $fitter = Join-Path $PSScriptRoot 'Refine-ConvRot.py'
 $model = Join-Path $Baseline 'model.safetensors'
-$options = @('--profile',$Profile,'--refinement-cohort','calibration','--device',$Device)
+$options = @('--profile',$ProfilePath,'--refinement-cohort','calibration','--device',$Device)
 if ($Family -eq 'wan22_5b') {
     if (!$WanTemplate) {
         $knownTemplate = Join-Path $packages 'comfyui_workflow_templates_json/templates/video_wan2_2_5B_ti2v.json'
@@ -65,8 +65,8 @@ function Capture([string]$Target, [string]$Action, [string[]]$Extra) {
     Move-Item -LiteralPath $file -Destination $Target
 }
 
-Capture $conditioning 'encode' @()
-Capture $activations 'capture' @('--weights',$model,'--conditioning',$conditioning)
+Capture -Target $conditioning -Action 'encode' -Extra @()
+Capture -Target $activations -Action 'capture' -Extra @('--weights',$model,'--conditioning',$conditioning)
 if (!(Test-Path -LiteralPath $patch)) {
     $suffix = [Guid]::NewGuid().ToString('N')
     $temporary = Join-Path $Workspace "codes-$suffix.work"

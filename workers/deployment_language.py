@@ -3,13 +3,13 @@
 import json
 import math
 import os
-from pathlib import Path
 import runpy
 import shutil
 import sys
 import tempfile
 import time
-
+from importlib.metadata import PathDistribution
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = frozenset({
@@ -26,10 +26,38 @@ def pack(name):
     return Path(override if override and override.strip() else ROOT / name).resolve()
 
 
+EXL_DISTRIBUTIONS = {
+    "torch": "2.13.0+cu132",
+    "torchvision": "0.28.0+cu132",
+    "exllamav3": "1.7.5+cu132.torch2.13.0",
+    "triton_windows": "3.8.0.post29",
+}
+
+
+def exl_installed(packages):
+    for name, version in EXL_DISTRIBUTIONS.items():
+        directory = packages / f"{name}-{version}.dist-info"
+        if list(packages.glob(f"{name}-*.dist-info")) != [directory]:
+            return False
+        metadata = directory / "METADATA"
+        if not metadata.is_file() or metadata.stat().st_size > 4 << 20:
+            return False
+        fields = PathDistribution(directory).metadata
+        names = fields.get_all("Name", [])
+        if (len(names) != 1 or names[0].lower().replace("-", "_") != name
+                or fields.get_all("Version") != [version]):
+            return False
+    return all((packages / file).is_file() for file in (
+        "exllamav2_ext.pyd", "exllamav2/__init__.py", "exllamav3/__init__.py", "triton/runtime/tcc/tcc.exe",
+    ))
+
+
 def configure(encoding, cuda=False):
     sys.path.insert(0, str(ROOT / "packages"))
     if encoding in {"exl2", "exl3"}:
         packages = pack("exl") / "packages"
+        if not exl_installed(packages):
+            raise RuntimeError("Install the current EXL companion for PyTorch 2.13.0+cu132 in a clean directory.")
         sys.path.insert(0, str(packages))
         compiler = packages / "triton" / "runtime" / "tcc" / "tcc.exe"
         if compiler.is_file():
@@ -39,7 +67,7 @@ def configure(encoding, cuda=False):
             os.environ["EXLLAMA_NO_SDPA"] = "1"
         else:
             local = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir()))
-            cache = local / "ModelFormatConverter" / "kernels" / "exl3-1.7.1-triton-3.5.1"
+            cache = local / "ModelFormatConverter" / "kernels" / "exl3-1.7.5-triton-3.8.0"
             os.environ["TRITON_CACHE_DIR"] = os.environ.get("MFC_EXL_CACHE_DIRECTORY", str(cache))
     elif encoding in {"onnx-fp16", "onnx-int8", "onnx-vision-int8"}:
         sys.path.insert(0, str(pack("onnx") / "packages"))
@@ -66,7 +94,8 @@ def exl2_tied_recipe(source, torch):
     embedding_size, decoder_size = 0, 0
     for path in source.glob("*.safetensors"):
         with safe_open(path, framework="pt", device="cpu") as weights:
-            for key in weights.keys():
+            names = weights.keys()
+            for key in names:
                 if key == embedding_key:
                     info = weights.get_slice(key)
                     shape = info.get_shape()
@@ -111,7 +140,8 @@ def exl2_realized_body_bpw(path, source_elements):
     element_bits = {"F16": 16, "BF16": 16, "F32": 32, "I16": 16, "I32": 32, "I64": 64, "U8": 8, "I8": 8}
     encoded_bits = 0
     with safe_open(path, framework="pt", device="cpu") as weights:
-        for key in weights.keys():
+        names = weights.keys()
+        for key in names:
             if key.startswith("model.layers.") and key.rsplit(".", 1)[-1].startswith("q_"):
                 info = weights.get_slice(key)
                 encoded_bits += math.prod(info.get_shape()) * element_bits[info.get_dtype()]
@@ -219,13 +249,18 @@ def convert(args):
         main(parsed, state)
         if not (args.output / "model.safetensors").is_file():
             raise RuntimeError("ExLlamaV3 did not compile the expected model weights.")
-        return {"backend": "ExLlamaV3 1.7.1", "calibration_rows": rows, "calibration_columns": cols,
+        return {"backend": "ExLlamaV3 1.7.5", "calibration_rows": rows, "calibration_columns": cols,
                 "target_bpw": 4, "uncompressed_vision": args.vision, "devices": [torch.cuda.get_device_name(i) for i in devices]}
 
 
 class Exl2Inference:
     def __init__(self, directory, context=1024):
-        from exllamav2 import ExLlamaV2, ExLlamaV2Cache, ExLlamaV2Config, ExLlamaV2Tokenizer
+        from exllamav2 import (
+            ExLlamaV2,
+            ExLlamaV2Cache,
+            ExLlamaV2Config,
+            ExLlamaV2Tokenizer,
+        )
         from exllamav2.generator import ExLlamaV2BaseGenerator, ExLlamaV2Sampler
 
         config = ExLlamaV2Config(str(directory))
@@ -250,6 +285,8 @@ class Exl3Inference:
         from exllamav3 import Cache, Config, Generator, Model, Tokenizer
 
         self.config = Config.from_directory(str(directory))
+        if getattr(self.config, "hidden_size", 0) % 128:
+            self.config.infer_params.no_reconstruct = True
         self.model = Model.from_config(self.config)
         self.tokenizer = Tokenizer.from_config(self.config)
         cache = Cache(self.model, max_num_tokens=context, max_batch_size=1)
@@ -257,16 +294,19 @@ class Exl3Inference:
         self.generator = Generator(self.model, cache, self.tokenizer, max_batch_size=1, max_chunk_size=context)
         self.vision = None
         if "vision" in self.config.model_classes:
+            from language_backend import load_local
             from transformers import AutoTokenizer
 
             self.vision = Model.from_config(self.config, component="vision")
             self.vision.load(device="cuda:0")
-            self.chat = AutoTokenizer.from_pretrained(directory, local_files_only=True, trust_remote_code=False)
+            self.chat = load_local(AutoTokenizer.from_pretrained, directory, local_files_only=True, trust_remote_code=False)
 
     def video_embeddings(self, frames, fps):
-        from exllamav3 import MMEmbedding
-        from exllamav3.architecture.mm_processing.qwen2 import qwen2_position_embedding_grid_2d
         import torch
+        from exllamav3 import MMEmbedding
+        from exllamav3.architecture.mm_processing.qwen2 import (
+            qwen2_position_embedding_grid_2d,
+        )
 
         group = self.config.vision_pp.temporal_patch_size
         if not group <= len(frames) <= 32 or len(frames) % group != 0 or fps <= 0:

@@ -41,7 +41,11 @@ jobs:
       - name: Build the Windows preview and run engine tests
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./eng/Build.ps1 -PublicPreview -Tests
+        run: |
+          ./tests/Test-BackendPackages.ps1
+          python -I -B tests/Check-ExlRuntime.py
+          if ($LASTEXITCODE) { throw 'EXL companion version checks failed.' }
+          ./eng/Build.ps1 -PublicPreview -Tests
       - name: Exercise Windows signing gates
         if: runner.os == 'Windows'
         shell: pwsh

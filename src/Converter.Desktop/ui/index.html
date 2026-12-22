@@ -24,6 +24,7 @@
     <div id="notice" class="notice" role="alert" hidden><span id="notice-text"></span><button type="button" id="clear-notice" aria-label="Dismiss message">×</button></div>
     <section id="workbench" class="view" aria-labelledby="workbench-title">
       <div class="view-heading"><h1 id="workbench-title">Workbench</h1><div class="source-actions">
+        <button id="open-tiny" class="button quiet" aria-haspopup="dialog">Convert tiny VAE pair</button>
         <button id="open-folder" class="button quiet">Open shard folder</button>
         <button id="open-online" class="button quiet">Download model</button>
         <button id="resume-download" class="button quiet" hidden>Resume download</button>
@@ -38,6 +39,7 @@
         <section class="source-strip" aria-labelledby="source-name">
           <div class="source-title"><p class="field-label">Source model</p><h2 id="source-name"></h2><p id="source-kind" class="secondary"></p><p id="source-online" class="secondary" hidden></p><button type="button" class="text-button" id="reload-source" hidden>Reload changed source</button><button type="button" class="text-button" id="merge-shards" hidden>Merge original shards</button><button type="button" class="text-button" id="probe-comfy" hidden>Check ComfyUI model family</button><button type="button" class="text-button" id="verify-source-comfy" hidden>Check load in ComfyUI</button><p id="comfy-match" class="secondary" role="status" hidden></p><p id="source-comfy-load" class="secondary" role="status" hidden></p></div>
           <dl class="source-summary"><div><dt>Size</dt><dd id="source-size"></dd></div><div><dt>Tensors</dt><dd id="source-tensors"></dd></div><div><dt>Shards</dt><dd id="source-shards"></dd></div></dl>
+          <p id="source-warnings" class="source-warnings" role="status" aria-label="Source warnings" hidden></p>
         </section>
         <div class="work-grid">
           <section class="choices panel" aria-labelledby="targets-title">
@@ -86,8 +88,38 @@
                 <button id="undo-intent" type="button" class="text-button" hidden>Undo applied goal</button>
               </form>
               <div class="paired">
-                <label id="depth-setting" for="depth">Method<select id="depth"><option value="Deep">Weight comparison</option><option value="Thorough">Adaptive weight tuning</option><option value="Fidelity">Runtime fidelity</option><option value="Quick">Direct conversion</option></select></label>
+                <label id="depth-setting" for="depth">Method<select id="depth" aria-describedby="nvfp4-help">
+                  <option value="Deep">Weight comparison</option><option value="Thorough">Adaptive weight tuning</option>
+                  <option value="Fidelity">Runtime fidelity</option><option value="Quick">Direct conversion</option>
+                  <option value="NvMse" hidden disabled>Block search</option>
+                  <option value="NvBalance" hidden disabled>Block search + balance</option>
+                </select></label>
                 <label for="device">Conversion device<select id="device"><option value="Auto">Automatic</option><option value="Cpu">CPU</option><option value="Cuda">NVIDIA CUDA</option><option value="Vulkan">Vulkan</option></select></label>
+              </div>
+              <p id="nvfp4-help" class="secondary summary" hidden></p>
+              <div id="audio-detail-setting" class="storage-option" hidden>
+                <label class="check-label" for="audio-detail">
+                  <input id="audio-detail" type="checkbox" aria-describedby="audio-detail-help">Preserve audio detail
+                </label>
+                <p id="audio-detail-help" class="secondary"></p>
+              </div>
+              <div id="exact-bf16-setting" class="storage-option" hidden>
+                <label class="check-label" for="exact-bf16">
+                  <input id="exact-bf16" type="checkbox" aria-describedby="exact-bf16-help">Only convert without rounding
+                </label>
+                <p id="exact-bf16-help" class="secondary"></p>
+              </div>
+              <div id="fp8-compact-setting" class="storage-option" hidden>
+                <label class="check-label" for="fp8-compact">
+                  <input id="fp8-compact" type="checkbox" aria-describedby="fp8-compact-help">FP8 Compact
+                </label>
+                <p id="fp8-compact-help" class="secondary"></p>
+              </div>
+              <div id="q8-small-setting" class="storage-option" hidden>
+                <label class="check-label" for="q8-small">
+                  <input id="q8-small" type="checkbox" aria-describedby="q8-small-help">Smaller file
+                </label>
+                <p id="q8-small-help" class="secondary"></p>
               </div>
               <details class="resource-settings"><summary>Resource limits</summary><div class="paired">
                 <label for="cpu-threads">Maximum CPU threads<input id="cpu-threads" type="number" min="1" step="1" placeholder="Automatic"></label>
@@ -100,11 +132,34 @@
               </div>
               <label id="float-matmul-label" for="float-matmul" class="check-label" hidden>
                 <input type="checkbox" id="float-matmul" aria-describedby="float-matmul-help">
-                <span>Floating-point activations<br><small id="float-matmul-help" class="secondary">Keeps INT8 weights. Can increase generation time and VRAM.</small></span>
+                <span>Floating-point activations<br><small id="float-matmul-help" class="secondary">Keeps packed weights. Compatible loaders may use more time and VRAM.</small></span>
               </label>
               <label id="requantize-label" for="requantize" class="check-label" hidden><input type="checkbox" id="requantize">Allow a lower-precision export from this quantized source</label>
               <section id="preserve-precision" aria-labelledby="pins-title" class="pin-box">
                 <div class="row"><h3 id="pins-title">Preserve precision</h3><button class="text-button" id="show-tensors">Find tensors</button></div>
+                <div id="preserve-vae-setting" hidden>
+                  <label for="preserve-vae" class="check-label">
+                    <input type="checkbox" id="preserve-vae" aria-describedby="preserve-vae-help">
+                    Keep the original VAE
+                  </label>
+                  <p id="preserve-vae-help" class="secondary summary"></p>
+                  <div id="bf16-vae-setting" hidden>
+                    <label for="bf16-vae" class="check-label">
+                      <input type="checkbox" id="bf16-vae" aria-describedby="bf16-vae-help">
+                      Use BF16 for the VAE (experimental)
+                    </label>
+                    <p id="bf16-vae-help" class="secondary summary"></p>
+                  </div>
+                </div>
+                <div id="vae-rounding-setting" hidden>
+                  <label for="vae-rounding">VAE rounding</label>
+                  <select id="vae-rounding" aria-describedby="vae-rounding-help">
+                    <option value="standard">Standard FP16</option>
+                    <option value="guard">Guarded FP16 (experimental)</option>
+                    <option value="adaptive">Adaptive FP16 + BF16 (experimental)</option>
+                  </select>
+                  <p id="vae-rounding-help" class="secondary summary"></p>
+                </div>
                 <div id="pin-list" class="chips"></div>
               </section>
               <div class="output-control">
@@ -112,6 +167,7 @@
                 <div class="row path-row"><span id="parent-path" class="secondary">Choose a destination</span><button id="choose-destination" class="text-button">Browse</button></div>
               </div>
               <div id="plan-summary" class="secondary summary" aria-live="polite"></div>
+              <p id="plan-tested-recipe" class="summary" role="status" hidden></p>
               <p id="plan-compatibility" class="summary" role="status" hidden></p>
               <details id="candidate-scores" hidden><summary>Compare candidate weight error</summary><div id="candidate-list"></div></details>
               <div class="actions"><button class="button primary" id="run" disabled>Convert</button><button id="pause" class="button quiet" hidden>Pause</button><button id="save-recipe" class="button quiet">Save recipe</button></div>
@@ -146,7 +202,7 @@
       </div>
     </section>
   </main>
-  <section id="progress-strip" aria-label="Active conversion" class="progress-strip" hidden>
+  <section id="progress-strip" aria-label="Active job" class="progress-strip" hidden>
     <progress id="progress" max="1"></progress><div class="progress-content"><strong id="progress-title" role="status"></strong><span id="progress-detail"></span><button id="progress-pause" class="text-button">Pause</button></div>
   </section>
   <dialog id="tensor-dialog">
@@ -161,6 +217,61 @@
       <label for="recipe-name">Recipe name</label><input id="recipe-name" maxlength="70" required>
       <button class="button primary" type="submit">Save recipe</button>
     </form>
+  </dialog>
+  <dialog id="tiny-dialog" aria-labelledby="tiny-title" aria-describedby="tiny-description">
+    <div class="dialog-head">
+      <h2 id="tiny-title">Convert a tiny VAE pair</h2>
+      <button id="tiny-close" type="button" aria-label="Close pair converter">×</button>
+    </div>
+    <p id="tiny-description" class="secondary">Shrink a matching encoder and decoder together. The mixed FP16 and BF16 recipe aims to keep image details on CPU and GPU. Some precision is lost.</p>
+    <div id="tiny-setup">
+      <div class="tiny-pickers">
+        <div class="tiny-picker">
+          <div><h3>Encoder</h3><p id="tiny-encoder-path" class="secondary">Choose an FP32 .safetensors file</p></div>
+          <button id="tiny-encoder" class="button quiet" aria-describedby="tiny-encoder-path">Choose encoder</button>
+        </div>
+        <div class="tiny-picker">
+          <div><h3>Decoder</h3><p id="tiny-decoder-path" class="secondary">Choose its matching FP32 .safetensors file</p></div>
+          <button id="tiny-decoder" class="button quiet" aria-describedby="tiny-decoder-path">Choose decoder</button>
+        </div>
+      </div>
+      <div class="paired">
+        <label for="tiny-family">Model family
+          <select id="tiny-family">
+            <option value="">Detect known pairs</option>
+            <option value="taesd">TAESD · Stable Diffusion 1 / 2</option>
+            <option value="taesdxl">TAESDXL · SDXL</option>
+            <option value="taesd3">TAESD3 · Stable Diffusion 3</option>
+            <option value="taef1">TAEF1 · FLUX.1</option>
+          </select>
+        </label>
+        <label for="tiny-name">New folder name
+          <input id="tiny-name" value="tiny-vae-pair" maxlength="120" autocomplete="off">
+        </label>
+      </div>
+      <div class="tiny-picker">
+        <div><h3>Save inside</h3><p id="tiny-parent-path" class="secondary">Both files will go in a new folder.</p></div>
+        <button id="tiny-parent" class="button quiet" aria-describedby="tiny-parent-path">Choose location</button>
+      </div>
+    </div>
+    <div id="tiny-summary" hidden>
+      <h3 id="tiny-files-title"></h3>
+      <p id="tiny-folder" class="secondary"></p>
+      <p id="tiny-files"></p>
+      <p id="tiny-precision" class="secondary"></p>
+    </div>
+    <p id="tiny-status" role="status"></p>
+    <div id="tiny-progress" hidden>
+      <progress id="tiny-meter" max="1" aria-label="Pair operation"></progress>
+      <button class="text-button" id="tiny-cancel">Cancel</button>
+    </div>
+    <div id="tiny-actions" class="actions">
+      <button class="button quiet" id="tiny-reset" hidden>Start another pair</button>
+      <button class="button quiet" id="tiny-verify" hidden>Verify both files</button>
+      <button class="button primary" id="tiny-reveal" hidden>Show in Explorer</button>
+      <button class="button primary" id="tiny-plan" disabled>Review pair</button>
+      <button class="button primary" id="tiny-run" hidden>Convert pair</button>
+    </div>
   </dialog>
   <dialog id="download-dialog" aria-labelledby="download-title">
     <form id="download-form">

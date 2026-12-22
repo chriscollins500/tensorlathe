@@ -62,13 +62,13 @@ public static partial class ImageAppCompatibility
         bool modern = klein || model.Family is Family.Flux1 or Family.ZImage or Family.QwenImage or Family.Krea2 or Family.Moss or Family.Anima;
         if (gguf && model.Kind == ArtifactKind.DiffusionModel && model.CanWriteComfyGguf &&
             (model.Family is Family.Flux1 or Family.ZImage or Family.QwenImage) &&
-            (StandardGguf(target) || target is TargetFormat.IQ4_NL or TargetFormat.IQ4_XS or TargetFormat.IQ3_S or
-             TargetFormat.IQ2_S or TargetFormat.IQ2_XS or TargetFormat.IQ2_XXS))
+            (StandardGguf(target) || target is TargetFormat.GgufIQ4NL or TargetFormat.GgufIQ4XS or TargetFormat.GgufIQ3S or
+             TargetFormat.GgufIQ2S or TargetFormat.GgufIQ2XS or TargetFormat.GgufIQ2XXS))
             return Conditional("Use Forge Neo's GGUF loader for the exact model variant. " + CompanionFiles);
         if (floatingPoint && modern && model.Container == ModelContainer.Safetensors)
             return Conditional("Select the matching Forge Neo model preset. " + CompanionFiles);
         if ((modern || model.IsClassicCheckpoint) && (target is TargetFormat.ScaledFp8 or TargetFormat.ScaledFp8E5M2 or
-            TargetFormat.Int8 or TargetFormat.Int8ConvRot or TargetFormat.Int4ConvRot or TargetFormat.W3A8 or TargetFormat.W4A8 or
+            TargetFormat.Int8Tensorwise or TargetFormat.Int8ConvRot or TargetFormat.Int4ConvRot or TargetFormat.W3A8 or TargetFormat.W4A8 or
             TargetFormat.W5A8 or TargetFormat.W6A8 or TargetFormat.MxFp8 or TargetFormat.NvFp4))
             return Conditional("Use a Forge Neo build with its Comfy-Kitchen mixed-precision loader. " + CompanionFiles);
         return Unknown();

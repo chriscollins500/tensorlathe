@@ -2,16 +2,23 @@
 
 import argparse
 import json
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workers"))
-from paired_native import CASES, PRESETS, comfy_runtime, load_state_model, mapped_weights, prepare_sampler, release
 from paired_denoisers import runtime as offloaded_runtime
+from paired_native import (
+    CASES,
+    PRESETS,
+    comfy_runtime,
+    load_state_model,
+    mapped_weights,
+    prepare_sampler,
+    release,
+)
 from reference_evaluation import difference, fingerprint
-
 
 LAYERS = {"anima": "net.blocks.", "hidream_o1": "model.language_model.layers.", "qwen_image": "transformer_blocks."}
 AUXILIARY = (".comfy_quant", ".weight_scale", ".input_scale")
@@ -70,7 +77,7 @@ def predictions(args, preset, state, metadata, modules, encoded):
             raise ValueError("The sampler did not emit all scheduled denoiser predictions.")
         return collect
     finally:
-        model = clip = vae = generate = None
+        del model, clip, vae, generate
         release(management)
 
 
@@ -84,8 +91,8 @@ def calibration_runtime(args):
     # Use the established Qwen comparison's offload policy for its 40 GB BF16 source.
     options = SimpleNamespace(**(vars(args) | {"family": "qwen"}))
     management, sample, sd, _ = offloaded_runtime(options)
-    from comfyui_version import __version__
     import torch
+    from comfyui_version import __version__
 
     args.device = management.get_torch_device()
     if args.device.type != "cuda":

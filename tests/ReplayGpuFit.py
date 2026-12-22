@@ -4,11 +4,15 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import struct
-import subprocess
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "eng"))
+import study_process
+
+sys.path.pop(0)
 
 WORKER = r'''
 import hashlib
@@ -89,7 +93,7 @@ def write_weights(path, exact=False):
                     indices = [index + n * stride for n in range(4)]
                     values = [group[position] for position in indices]
                     half = sum(values) * 0.5
-                    for position, value in zip(indices, reversed(values)):
+                    for position, value in zip(indices, reversed(values), strict=False):
                         group[position] = half - value
         row = group * (columns // len(group))
     payload = struct.pack(f"<{rows * columns}f", *(row * rows))
@@ -127,28 +131,40 @@ def main():
         return [str(cli), action, str(source_path), str(folder), *settings, *(["--keep-candidates"] if keep else [])]
 
     def invoke(action, folder, budget, success=True, keep=False):
-        result = subprocess.run(command(action, folder, budget, keep),
-                                env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
+        result = study_process.run(command(action, folder, budget, keep),
+                                env=env, capture_output=True, text=True, encoding="utf-8", timeout=90, check=False)
         (root / f"{folder.name}-{action}.log").write_text(result.stderr, encoding="utf-8")
         if success:
-            assert result.returncode == 0, result.stderr
+            if not (result.returncode == 0):
+                raise AssertionError(result.stderr)
             return json.loads(result.stdout)
-        assert result.returncode != 0 and "No measured recipe fit" in result.stderr, result.stderr
+        if not (result.returncode != 0 and "No measured recipe fit" in result.stderr):
+            raise AssertionError(result.stderr)
 
     winner = root / "chosen"
     plan = invoke("plan", winner, 12)
-    assert len(plan["gpuFit"]["recipes"]) == 5 and not winner.exists()
-    assert plan["stagingBytes"] < invoke("plan", winner, 12, keep=True)["stagingBytes"]
+    if not (len(plan["gpuFit"]["recipes"]) == 5 and not winner.exists()):
+        raise AssertionError
+    if not (plan["stagingBytes"] < invoke("plan", winner, 12, keep=True)["stagingBytes"]):
+        raise AssertionError
     result = invoke("run", winner, 12)
-    assert result["runtimeVerified"] and result["gpuFit"]["selectedRecipe"] == "int8-tuned", result
-    assert result["runtimeEvidence"]["gpu_fit"]["candidate_vram_bytes"] == 12 << 30
-    assert result["gpuFit"]["lowestVramRecipe"] == result["gpuFit"]["highestFidelityRecipe"] == "fp16"
-    assert result["artifactSha256"] == hashlib.sha256((winner / result["artifactFile"]).read_bytes()).hexdigest()
-    assert not winner.with_name("." + winner.name + ".partial").exists()
+    if not (result["runtimeVerified"] and result["gpuFit"]["selectedRecipe"] == "int8-tuned"):
+        raise AssertionError(result)
+    if not (result["runtimeEvidence"]["gpu_fit"]["candidate_vram_bytes"] == 12 << 30):
+        raise AssertionError
+    if not (result["gpuFit"]["lowestVramRecipe"] == result["gpuFit"]["highestFidelityRecipe"] == "fp16"):
+        raise AssertionError
+    if not (result["artifactSha256"] == hashlib.sha256((winner / result["artifactFile"]).read_bytes()).hexdigest()):
+        raise AssertionError
+    if winner.with_name("." + winner.name + ".partial").exists():
+        raise AssertionError
     trace = (root / ".chosen.partial-trace.tsv").read_text(encoding="utf-8").splitlines()
-    assert len(trace) == 5 and sum(row.split("\t")[1] == "False" for row in trace) == 1
-    assert max(int(row.split("\t")[2]) for row in trace) == 2
-    assert [trial["reusedReference"] for trial in result["gpuFit"]["trials"]] == [False, True, True, True, True]
+    if not (len(trace) == 5 and sum(row.split("\t")[1] == "False" for row in trace) == 1):
+        raise AssertionError
+    if not (max(int(row.split("\t")[2]) for row in trace) == 2):
+        raise AssertionError
+    if not ([trial["reusedReference"] for trial in result["gpuFit"]["trials"]] == [False, True, True, True, True]):
+        raise AssertionError
     print("PASS actual CLI shares one reference, stages at most two candidates, and verifies the chosen export")
 
     rejected = root / "rejected"
@@ -157,11 +173,13 @@ def main():
     results = stage / "gpu-fit-results.json"
     before = results.read_bytes()
     measured = json.loads(before)
-    assert measured["selectedRecipe"] is None and len(measured["trials"]) == 5 and not rejected.exists()
+    if not (measured["selectedRecipe"] is None and len(measured["trials"]) == 5 and not rejected.exists()):
+        raise AssertionError
     weights = stage / "int8-tuned" / "model.safetensors"
     committed = weights.stat().st_mtime_ns
     invoke("resume", rejected, 8, False, keep=True)
-    assert weights.stat().st_mtime_ns == committed and results.read_bytes() == before and not rejected.exists()
+    if not (weights.stat().st_mtime_ns == committed and results.read_bytes() == before and not rejected.exists()):
+        raise AssertionError
     print("PASS no-fit job publishes nothing and resumes from the same verified candidate weights")
 
     compact = root / "compact-rejected"
@@ -169,72 +187,91 @@ def main():
     stage = compact.with_name("." + compact.name + ".partial")
     results = stage / "gpu-fit-results.json"
     before = results.read_bytes()
-    assert not list(stage.glob("*/model.safetensors"))
+    if list(stage.glob("*/model.safetensors")):
+        raise AssertionError
     invoke("resume", compact, 8, False)
     trace = (root / ".compact-rejected.partial-trace.tsv").read_text(encoding="utf-8").splitlines()
-    assert len(trace) == 5 and results.read_bytes() == before and not compact.exists()
+    if not (len(trace) == 5 and results.read_bytes() == before and not compact.exists()):
+        raise AssertionError
     print("PASS low-disk no-fit retains measurements and does not repeat work on resume")
 
     settings = ["--steps", "50", "--cfg", "4", "--negative-prompt", "fixed negative",
                 "--fit-recipe", "int8-tuned", "--fit-recipe", "fp8-tuned"]
     workload = root / "configured-workload"
-    result = subprocess.run(command("run", workload, 12) + settings,
-                            env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
-    assert result.returncode == 0, result.stderr
+    result = study_process.run(command("run", workload, 12) + settings,
+                            env=env, capture_output=True, text=True, encoding="utf-8", timeout=90, check=False)
+    if not (result.returncode == 0):
+        raise AssertionError(result.stderr)
     configured = json.loads(result.stdout)
-    assert configured["runtimeEvidence"]["steps"] == 50 and len(configured["gpuFit"]["trials"]) == 2
+    if not (configured["runtimeEvidence"]["steps"] == 50 and len(configured["gpuFit"]["trials"]) == 2):
+        raise AssertionError
     bad_workload = root / "wrong-workload"
-    result = subprocess.run(command("run", bad_workload, 12) + settings,
-                            env=env | {"MFC_REPLAY_WRONG_SAMPLING": "1"}, capture_output=True, text=True, encoding="utf-8", timeout=90)
-    assert result.returncode != 0 and "No measured recipe fit" in result.stderr and not bad_workload.exists()
+    result = study_process.run(command("run", bad_workload, 12) + settings,
+                            env=env | {"MFC_REPLAY_WRONG_SAMPLING": "1"}, capture_output=True, text=True, encoding="utf-8", timeout=90, check=False)
+    if not (result.returncode != 0 and "No measured recipe fit" in result.stderr and not bad_workload.exists()):
+        raise AssertionError
     mismatch = json.loads((root / ".wrong-workload.partial/gpu-fit-results.json").read_text(encoding="utf-8"))
-    assert all("sampling profile" in row["detail"] for row in mismatch["trials"])
+    if not (all("sampling profile" in row["detail"] for row in mismatch["trials"])):
+        raise AssertionError
     print("PASS configured workload, full holdouts, selected recipes, and rejection of mismatched sampling evidence")
 
     bad_budget = root / "wrong-budget"
-    result = subprocess.run(command("run", bad_budget, 12), env=env | {"MFC_REPLAY_WRONG_BUDGET": "1"},
-                            capture_output=True, text=True, encoding="utf-8", timeout=90)
-    assert result.returncode != 0 and "No measured recipe fit" in result.stderr and not bad_budget.exists()
+    result = study_process.run(command("run", bad_budget, 12), env=env | {"MFC_REPLAY_WRONG_BUDGET": "1"},
+                            capture_output=True, text=True, encoding="utf-8", timeout=90, check=False)
+    if not (result.returncode != 0 and "No measured recipe fit" in result.stderr and not bad_budget.exists()):
+        raise AssertionError
     mismatch = json.loads((root / ".wrong-budget.partial/gpu-fit-results.json").read_text(encoding="utf-8"))
-    assert all("requested memory budget" in row["detail"] for row in mismatch["trials"])
+    if not (all("requested memory budget" in row["detail"] for row in mismatch["trials"])):
+        raise AssertionError
     print("PASS default workloads apply their VRAM limit and reject measurements made with a different limit")
 
     exact_source = root / "exact.safetensors"
     write_weights(exact_source, exact=True)
     exact = root / "equivalent-runs"
     equivalent_settings = ["--fit-recipe", "int8-tuned", "--fit-recipe", "int8-quick"]
-    result = subprocess.run(command("run", exact, 12, source_path=exact_source) + equivalent_settings,
-                            env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
-    assert result.returncode == 0, result.stderr
+    result = study_process.run(command("run", exact, 12, source_path=exact_source) + equivalent_settings,
+                            env=env, capture_output=True, text=True, encoding="utf-8", timeout=90, check=False)
+    if not (result.returncode == 0):
+        raise AssertionError(result.stderr)
     evidence = json.loads(result.stdout)["gpuFit"]
     measured, equivalent = evidence["trials"]
-    assert evidence["selectedRecipe"] == equivalent["equivalentMeasuredRecipe"] == measured["recipe"] == "int8-tuned"
-    assert equivalent["artifactSha256"] == measured["artifactSha256"]
-    assert equivalent["warmImageSeconds"] is None and equivalent["peakDeviceBytes"] is None
+    if not (evidence["selectedRecipe"] == equivalent["equivalentMeasuredRecipe"] == measured["recipe"] == "int8-tuned"):
+        raise AssertionError
+    if not (equivalent["artifactSha256"] == measured["artifactSha256"]):
+        raise AssertionError
+    if not (equivalent["warmImageSeconds"] is None and equivalent["peakDeviceBytes"] is None):
+        raise AssertionError
     trace = (root / ".equivalent-runs.partial-trace.tsv").read_text(encoding="utf-8").splitlines()
-    assert len(trace) == 1 and not (root / ".equivalent-runs.partial").exists()
+    if not (len(trace) == 1 and not (root / ".equivalent-runs.partial").exists()):
+        raise AssertionError
 
     exact_rejected = root / "equivalent-no-fit"
     stage = root / ".equivalent-no-fit.partial"
     for action in ("run", "resume"):
-        result = subprocess.run(command(action, exact_rejected, 8, source_path=exact_source) + equivalent_settings,
-                                env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
-        assert result.returncode != 0 and "No measured recipe fit" in result.stderr
+        result = study_process.run(command(action, exact_rejected, 8, source_path=exact_source) + equivalent_settings,
+                                env=env, capture_output=True, text=True, encoding="utf-8", timeout=90, check=False)
+        if not (result.returncode != 0 and "No measured recipe fit" in result.stderr):
+            raise AssertionError
         evidence = json.loads((stage / "gpu-fit-results.json").read_text(encoding="utf-8"))
-        assert evidence["selectedRecipe"] is None and evidence["trials"][1]["equivalentMeasuredRecipe"] == "int8-tuned"
-        assert not list(stage.glob("*/model.safetensors"))
+        if not (evidence["selectedRecipe"] is None and evidence["trials"][1]["equivalentMeasuredRecipe"] == "int8-tuned"):
+            raise AssertionError
+        if list(stage.glob("*/model.safetensors")):
+            raise AssertionError
     trace = (root / ".equivalent-no-fit.partial-trace.tsv").read_text(encoding="utf-8").splitlines()
-    assert len(trace) == 1 and not exact_rejected.exists()
+    if not (len(trace) == 1 and not exact_rejected.exists()):
+        raise AssertionError
     progress = stage / "gpu-fit-progress.json"
     original = progress.read_bytes()
     changed = json.loads(original)
     changed["trials"][1]["equivalentMeasuredRecipe"] = "bf16"
     progress.write_text(json.dumps(changed), encoding="utf-8")
-    result = subprocess.run(command("resume", exact_rejected, 8, source_path=exact_source) + equivalent_settings,
-                            env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
-    assert result.returncode != 0 and "saved GPU measurements do not match" in result.stderr
-    assert not exact_rejected.exists() and len((root / ".equivalent-no-fit.partial-trace.tsv").read_text(
-        encoding="utf-8").splitlines()) == 1
+    result = study_process.run(command("resume", exact_rejected, 8, source_path=exact_source) + equivalent_settings,
+                            env=env, capture_output=True, text=True, encoding="utf-8", timeout=90, check=False)
+    if not (result.returncode != 0 and "saved GPU measurements do not match" in result.stderr):
+        raise AssertionError
+    if not (not exact_rejected.exists() and len((root / ".equivalent-no-fit.partial-trace.tsv").read_text(
+        encoding="utf-8").splitlines()) == 1):
+        raise AssertionError
     progress.write_bytes(original)
     print("PASS exact same-format candidates share one measured runtime and survive low-disk resume")
 
@@ -243,8 +280,9 @@ def main():
         stage = legacy.with_name("." + legacy.name + ".partial")
         previous = str(args.previous_cli.resolve(strict=True))
         run = command("run", legacy, 8, keep=True)
-        result = subprocess.run([previous, *run[1:]], env=env, capture_output=True, text=True, timeout=90)
-        assert result.returncode != 0 and "No measured recipe fit" in result.stderr, result.stderr
+        result = study_process.run([previous, *run[1:]], env=env, capture_output=True, text=True, timeout=90, check=False)
+        if not (result.returncode != 0 and "No measured recipe fit" in result.stderr):
+            raise AssertionError(result.stderr)
 
         def stage_contents():
             return {path.relative_to(stage): hashlib.sha256(path.read_bytes()).digest()
@@ -252,43 +290,55 @@ def main():
 
         before = stage_contents()
         resume = command("resume", legacy, 8, keep=True)
-        result = subprocess.run(resume, env=env, capture_output=True, text=True, timeout=90)
-        assert result.returncode != 0 and "Resume with the original build" in result.stderr, result.stderr
-        assert before == stage_contents() and not legacy.exists()
-        result = subprocess.run([previous, *resume[1:]], env=env, capture_output=True, text=True, timeout=90)
-        assert result.returncode != 0 and "No measured recipe fit" in result.stderr, result.stderr
-        assert before == stage_contents() and not legacy.exists()
+        result = study_process.run(resume, env=env, capture_output=True, text=True, timeout=90, check=False)
+        if not (result.returncode != 0 and "Resume with the original build" in result.stderr):
+            raise AssertionError(result.stderr)
+        if not (before == stage_contents() and not legacy.exists()):
+            raise AssertionError
+        result = study_process.run([previous, *resume[1:]], env=env, capture_output=True, text=True, timeout=90, check=False)
+        if not (result.returncode != 0 and "No measured recipe fit" in result.stderr):
+            raise AssertionError(result.stderr)
+        if not (before == stage_contents() and not legacy.exists()):
+            raise AssertionError
         print("PASS the new CLI leaves previous-version staged artifacts intact and the original build resumes them")
 
     canceled = root / "interrupted"
     stage = canceled.with_name("." + canceled.name + ".partial")
     env["MFC_REPLAY_CONDITIONING"] = "1"
-    with subprocess.Popen(command("run", canceled, 12), env=env | {"MFC_REPLAY_PAUSE_RECIPE": "fp8-tuned"},
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+    with study_process.start(command("run", canceled, 12), env=env | {"MFC_REPLAY_PAUSE_RECIPE": "fp8-tuned"},
+                          stdout=study_process.DEVNULL, stderr=study_process.DEVNULL) as process:
         started = time.monotonic()
         try:
             while not (stage / "paused").exists():
-                assert time.monotonic() - started < 20 and process.poll() is None
+                if not (time.monotonic() - started < 20 and process.poll() is None):
+                    raise AssertionError
                 time.sleep(.05)
             (stage / "paused").unlink()
-            assert (stage / "int8-tuned" / "model.safetensors").is_file()
-            assert not (stage / "int8-quick").exists()
+            if not ((stage / "int8-tuned" / "model.safetensors").is_file()):
+                raise AssertionError
+            if (stage / "int8-quick").exists():
+                raise AssertionError
         finally:
             process.kill()
             process.wait(timeout=10)
     conditioning = stage / "gpu-fit-conditioning.safetensors"
     original = conditioning.read_bytes()
     conditioning.write_bytes(original + b" changed")
-    damaged = subprocess.run(command("resume", canceled, 12), env=env, capture_output=True, text=True, timeout=90)
-    assert damaged.returncode != 0 and "conditioning differs from the measured trials" in damaged.stderr, damaged.stderr
-    assert not canceled.exists()
+    damaged = study_process.run(command("resume", canceled, 12), env=env, capture_output=True, text=True, timeout=90, check=False)
+    if not (damaged.returncode != 0 and "conditioning differs from the measured trials" in damaged.stderr):
+        raise AssertionError(damaged.stderr)
+    if canceled.exists():
+        raise AssertionError
     conditioning.write_bytes(original)
     result = invoke("resume", canceled, 12)
     trace = (root / ".interrupted.partial-trace.tsv").read_text(encoding="utf-8").splitlines()
-    assert [row.split("\t")[0] for row in trace] == ["int8-quick", "int8-tuned", "fp8-tuned",
-                                                      "fp8-tuned", "fp16", "bf16"]
-    assert result["gpuFit"]["selectedRecipe"] == "int8-tuned" and not stage.exists()
-    assert [trial["reusedConditioning"] for trial in result["gpuFit"]["trials"]] == [False, True, True, True, True]
+    if not ([row.split("\t")[0] for row in trace] == ["int8-quick", "int8-tuned", "fp8-tuned",
+                                                      "fp8-tuned", "fp16", "bf16"]):
+        raise AssertionError
+    if not (result["gpuFit"]["selectedRecipe"] == "int8-tuned" and not stage.exists()):
+        raise AssertionError
+    if not ([trial["reusedConditioning"] for trial in result["gpuFit"]["trials"]] == [False, True, True, True, True]):
+        raise AssertionError
     print("PASS process interruption resumes the in-flight candidate and preserves completed measurements")
     print("PASS damaged Qwen conditioning blocks publication and restoring it resumes the same comparison")
 

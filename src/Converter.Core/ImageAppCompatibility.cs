@@ -58,7 +58,7 @@ public static partial class ImageAppCompatibility
     {
         var facts = new ModelFacts(source);
         return Apps.ToDictionary(profile => profile.Key, profile => new ImageAppProfile(profile.Name,
-            profile.Documentation, source.Targets.ToDictionary(target => target.Format.ToString(),
+            profile.Documentation, source.Targets.ToDictionary(target => target.Format.WireName(),
                 target => Classify(profile.App, facts, target), StringComparer.Ordinal)) { Group = profile.Group }, StringComparer.Ordinal);
     }
 
@@ -150,10 +150,13 @@ public static partial class ImageAppCompatibility
         if (!model.IsDenoiser) return Unknown();
         return app switch
         {
+            ImageApp.ComfyUi when model.CanWriteComfyGguf && model.Kind == ArtifactKind.DiffusionModel &&
+                target == TargetFormat.MxFp4Gguf =>
+                Conditional("Check that ComfyUI-GGUF can read and decode MXFP4 (type 39). " + CompanionFiles),
             ImageApp.ComfyUi when model.CanWriteComfyGguf => Conditional("Use the separate ComfyUI-GGUF diffusion loader. " + CompanionFiles),
             ImageApp.Forge when model.Family == Family.Flux1 && StandardGguf(target) =>
                 Conditional("Use Forge's FLUX.1 GGUF loader and a compatible version of the GGUF decoder. " + CompanionFiles),
-            ImageApp.ReForge when model.Family == Family.Flux2 && model.IsFlux2Klein4B && target == TargetFormat.Q4_K_M =>
+            ImageApp.ReForge when model.Family == Family.Flux2 && model.IsFlux2Klein4B && target == TargetFormat.GgufQ4KM =>
                 Conditional("reForge documents Q4_K_M for FLUX.2 Klein 4B. Select its Qwen3 4B encoder and FLUX.2 VAE."),
             ImageApp.InvokeAi when model.Family is Family.SdClassic or Family.SdXl =>
                 Unsupported("InvokeAI declines SD 1.x, SD 2.x and SDXL diffusion GGUF in its model manager."),
@@ -177,7 +180,7 @@ public static partial class ImageAppCompatibility
         {
             TargetFormat.Int8ConvRot when InvokeNativeFamily(family) =>
                 Conditional("InvokeAI documents the native Comfy INT8 ConvRot layout for this family. " + CompanionFiles),
-            TargetFormat.Int8 when InvokeNativeFamily(family) =>
+            TargetFormat.Int8Tensorwise when InvokeNativeFamily(family) =>
                 Conditional("InvokeAI recognizes Comfy int8_tensorwise for this family. Check support for unrotated weights in your build."),
             TargetFormat.ScaledFp8 when InvokeNativeFamily(family) && family != Family.Moss =>
                 Conditional("InvokeAI documents Comfy scaled FP8 for this family. " + CompanionFiles),
@@ -199,7 +202,7 @@ public static partial class ImageAppCompatibility
     // still needs an applicable single-file converter, and split/concatenate rules can vary.
     private static ImageAppFormatSupport DiffusersPacked(Family family, TargetFormat target) =>
         (family is Family.Flux1 or Family.Flux2 or Family.Flux3 or Family.ZImage or Family.Sd3 or Family.QwenImage or Family.Krea2 or Family.Wan22) &&
-        (target is TargetFormat.ScaledFp8 or TargetFormat.ScaledFp8E5M2 or TargetFormat.Int8 or TargetFormat.Int8ConvRot or
+        (target is TargetFormat.ScaledFp8 or TargetFormat.ScaledFp8E5M2 or TargetFormat.Int8Tensorwise or TargetFormat.Int8ConvRot or
             TargetFormat.MxFp8 or TargetFormat.Int4ConvRot or TargetFormat.W4A8 or TargetFormat.W6A8)
             ? Conditional("Use a Diffusers build with ComfyQuantizationConfig, Comfy-Kitchen and the matching transformer config.")
             : Unknown();
@@ -207,8 +210,8 @@ public static partial class ImageAppCompatibility
     private static bool InvokeNativeFamily(Family family) => family is Family.Flux1 or Family.Flux2 or Family.Flux3 or Family.ZImage or
         Family.QwenImage or Family.Krea2 or Family.Moss or Family.Anima or Family.Wan22;
 
-    private static bool StandardGguf(TargetFormat target) => target is TargetFormat.Q8_0 or TargetFormat.Q6_K or TargetFormat.Q5_K or
-        TargetFormat.Q4_K or TargetFormat.Q3_K or TargetFormat.Q2_K or TargetFormat.Q3_K_M or TargetFormat.Q4_K_M or TargetFormat.Q5_K_M;
+    private static bool StandardGguf(TargetFormat target) => target is TargetFormat.GgufQ80 or TargetFormat.GgufQ6K or TargetFormat.GgufQ5K or
+        TargetFormat.GgufQ4K or TargetFormat.GgufQ3K or TargetFormat.GgufQ2K or TargetFormat.GgufQ3KM or TargetFormat.GgufQ4KM or TargetFormat.GgufQ5KM;
 
     private static ImageAppFormatSupport Supported(string reason) => new("supported", reason);
     private static ImageAppFormatSupport Conditional(string reason) => new("conditional", reason);

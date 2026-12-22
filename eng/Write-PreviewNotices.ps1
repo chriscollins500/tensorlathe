@@ -103,4 +103,4 @@ foreach ($link in [regex]::Matches((Get-Content -LiteralPath $index -Raw), '\]\(
     }
 }
 Copy-Item -LiteralPath $index -Destination $package
-Write-Host "Staged licenses and notices for $($dependencies.Count) reviewed NuGet packages and the native libraries."
+Write-Information -InformationAction Continue "Staged licenses and notices for $($dependencies.Count) reviewed NuGet packages and the native libraries."

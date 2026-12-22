@@ -1,32 +1,44 @@
 """Measure full native text-to-image requests and compare against the source checkpoint."""
 
 import argparse
-from dataclasses import replace
-from importlib.metadata import PackageNotFoundError, version
 import json
 import math
 import os
-from pathlib import Path
 import re
 import statistics
 import sys
 import threading
 import time
+from dataclasses import replace
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from paired_native import (CASES, GATES, PRESETS, comfy_runtime, evidence, load_model, mapped_weights,
-                           prepare_sampler, release, uses_split_weights, valid_assets)
 from paired_extended import GATES as TRAJECTORY_GATES
+from paired_native import (
+    CASES,
+    GATES,
+    PRESETS,
+    comfy_runtime,
+    evidence,
+    load_model,
+    mapped_weights,
+    prepare_sampler,
+    release,
+    text_encoder_paths,
+    uses_split_weights,
+    valid_assets,
+)
 from qwen_conditioning import CACHE_NAME, combine_measurements, load_or_prepare
 from reference_evaluation import fingerprint
 
 PROTOCOL = "native-gpu-fit/v1"
 BASELINE_CACHE_VERSION = 1
 WORKFLOW_CASES = (*CASES,
-    ("holdout", 591043, "A small green delivery van at the corner of a brick library in steady rain. Wide-angle "
-     "street photograph, suspended raindrops, wet leaves and reflections in the paved courtyard."),
-    ("holdout", 820597, "A flat-lay field notebook with sketches of constellations, a brass compass and a pencil. "
-     "The cover title reads NIGHT SKY. Morning light on cream paper, fine graphite detail."),
+    ("holdout", 591043, ("A small green delivery van at the corner of a brick library in steady rain. Wide-angle "
+     "street photograph, suspended raindrops, wet leaves and reflections in the paved courtyard.")),
+    ("holdout", 820597, ("A flat-lay field notebook with sketches of constellations, a brass compass and a pencil. "
+     "The cover title reads NIGHT SKY. Morning light on cream paper, fine graphite detail.")),
 )
 
 
@@ -246,7 +258,7 @@ def run_arm(args, preset, path, model_management, sample, sd, torch, api, capaci
             model, clip, vae = load_model(args, sd, path, torch)
             generate = prepare_sampler(args, preset, sample, model, torch, args.width, args.height)
             if uses_split_weights(args):
-                clip = sd.load_clip([str(args.text)], clip_type=getattr(sd.CLIPType, preset.clip))
+                clip = sd.load_clip([str(path) for path in text_encoder_paths(args)], clip_type=getattr(sd.CLIPType, preset.clip))
                 state, metadata = mapped_weights(args.vae, torch)
                 vae = sd.VAE(sd=state, metadata=metadata)
                 del state
@@ -331,7 +343,7 @@ def arguments():
     parser.add_argument("converted", type=Path, nargs="+")
     parser.add_argument("--comfy", type=Path, required=True)
     parser.add_argument("--site-packages", type=Path)
-    parser.add_argument("--text", type=Path)
+    parser.add_argument("--text", type=Path, action="append", dest="text_encoders")
     parser.add_argument("--vae", type=Path)
     parser.add_argument("--device", choices=("auto", "cuda"), default="auto")
     parser.add_argument("--out", type=Path, required=True)
@@ -344,6 +356,7 @@ def arguments():
     parser.add_argument("--sampling", type=Path)
     parser.add_argument("--candidate-vram-bytes", type=int)
     args = parser.parse_args()
+    args.text = args.text_encoders[-1] if args.text_encoders else None
     if any(n < 256 or n > 2048 or n % 32 for n in (args.width, args.height)):
         parser.error("Use width and height from 256 to 2048 in multiples of 32.")
     if not valid_assets(args):
@@ -403,7 +416,7 @@ def main():
               "device": device, "adapter": {"name": adapter.name, "memory_bytes": capacity,
                                            "index": args.device.index},
               "source_sha256": args.locked_source_sha256 or fingerprint(args.source),
-              "references": {p.name: fingerprint(p) for p in (args.text, args.vae) if p},
+              "references": {p.name: fingerprint(p) for p in (*text_encoder_paths(args), args.vae) if p},
               "width": args.width, "height": args.height, "steps": preset.steps, "guidance": preset.cfg,
               "sampler": preset.sampler, "scheduler": preset.scheduler,
               "workload": "native text-to-image, batch 1, one cold and two warm requests per recipe"}

@@ -95,8 +95,6 @@ def prepare_linear(weight, deep):
 
 
 def activation_error(weight, fitted, activations, equalizer=None):
-    import torch
-
     packed, _, down, up, _, _ = fitted
     conditioned = activations if equalizer is None else activations / equalizer
     blocks = conditioned.reshape(-1, conditioned.shape[-1] // GROUP, GROUP)
@@ -363,7 +361,7 @@ def build_block(state, block, single, deep, activations, fixed_point=False):
                          else previous_bias.to("cuda", torch.float32))
             state[stem + ".bias"] = (init_bias - SHIFT * joined.sum(1)).to(torch.bfloat16)
             state[stem[:-7] + ".shift"] = torch.tensor(SHIFT, device="cuda", dtype=torch.bfloat16)
-        for key, value, group_scale in zip(keys, packed.split(rows), scale.split(rows)):
+        for key, value, group_scale in zip(keys, packed.split(rows), scale.split(rows), strict=True):
             state[key] = value
             scales[key + ".scale.0"] = group_scale
             bias_key = key[:-7] + ".bias"
@@ -474,7 +472,7 @@ def merge_blocks(path, blocks, remaining, calibrated):
         table[key] = {**entry, "data_offsets": [offset + cursor for offset in entry["data_offsets"]]}
     with path.open("xb") as f:
         write_header(f, table)
-        for block, offset in zip(blocks, offsets):
+        for block, offset in zip(blocks, offsets, strict=True):
             with block.open("rb") as source:
                 source.seek(offset)
                 shutil.copyfileobj(source, f, length=4 * 1024 * 1024)
@@ -486,8 +484,8 @@ def merge_blocks(path, blocks, remaining, calibrated):
 def calibration_rows(path, source):
     if path is None:
         return {}
-    from safetensors import safe_open
     import torch
+    from safetensors import safe_open
 
     if path.stat().st_size > 80 * 1024**2:
         raise ValueError("The activation calibration file exceeds its byte budget.")

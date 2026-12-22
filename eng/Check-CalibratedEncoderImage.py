@@ -1,14 +1,25 @@
 """Test a calibrated W4A8 encoder in a matched Anima generation workload."""
 
 import argparse
-from dataclasses import replace
 import json
-from pathlib import Path
 import sys
+from dataclasses import replace
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workers"))
-from paired_native import (CASES, PRESETS, DeviceMeasurement, comfy_runtime, decode, encode, evidence, load_model,
-                           mapped_weights, prepare_sampler, release)
+from paired_native import (
+    CASES,
+    PRESETS,
+    DeviceMeasurement,
+    comfy_runtime,
+    decode,
+    encode,
+    evidence,
+    load_model,
+    mapped_weights,
+    prepare_sampler,
+    release,
+)
 from reference_evaluation import fingerprint
 
 
@@ -30,7 +41,7 @@ def arm(args, text, preset, modules):
         measurement = DeviceMeasurement(torch, args.device)
         trace = []
 
-        def callback(step, prediction, _state, _total):
+        def callback(step, prediction, _state, _total, *, trace=trace, measurement=measurement):
             if step == 0:
                 trace.append(prediction.detach().cpu().float().clone())
             measurement.observe()

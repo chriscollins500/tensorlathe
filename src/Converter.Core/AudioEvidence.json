@@ -1,0 +1,385 @@
+{
+  "kind": "ace-xl-audio-v2",
+  "source": "3c05ae268353b3540fb1fd7db4fd77ffbda9802ec641b624e15648e030ecf3ce",
+  "limits": {
+    "latent": 0.3,
+    "spectrum": 0.3
+  },
+  "exports": [
+    {
+      "candidate": "0ed8ff119ed530dd9272eed20a3fba946d0a1d93d42149c0cc6e7f64476603af",
+      "outputBytes": 5911397100,
+      "summarySha256": "449beeab42a6f485afac222db08f6ffd6738e555f8acf1dd3b7e9aa144ef4891",
+      "cases": [
+        {
+          "split": "calibration",
+          "sourceWav": "e9bc4c108a36503c2fdbf613f12e1f2ea7e99eda24082b62a7b3b452c37d03dd",
+          "candidateWav": "0b795ad2ba1952f5b33df2c9033ab325cf9b18f9b85522089e4c41c6aa4c29e7",
+          "sourceSamples": "ef4c277802d8ce7257207fc07d0bec1a2ff8baa72aa862007ee5713cd8e86e34",
+          "candidateSamples": "c6e1cdef7643210e970000c775964a5c0b22dee4bba6ee1fa3d19d3f84cf300b",
+          "latent": 0.0932331830285995,
+          "spectrum": 0.09076034400778978,
+          "waveform": 0.12526327019428687
+        },
+        {
+          "split": "holdout",
+          "sourceWav": "f5c27d1949df800148d36d2fa58aa0426da6e1daa87e22d3b8704eafb7cc7a3f",
+          "candidateWav": "45728d63e4d8427c6be10b0073cdfb0fad56270a6c1090eaceea48b9c0662cc2",
+          "sourceSamples": "a61f33385cb8ec91665fa493277b82c57eabe6dc6a4f4ccf6f7b652091ed75cc",
+          "candidateSamples": "3e0386cd53c0f1338d925e4641096777f5fe4ce43324abdf73e68f84f0623b58",
+          "latent": 0.35629887381423525,
+          "spectrum": 0.3126969743599665,
+          "waveform": 0.43528195877682924
+        },
+        {
+          "split": "flute",
+          "sourceWav": "ff241c78b804e55d4006302c5f8a9d1b0391933c266e6631f67c4273c951b5c3",
+          "candidateWav": "19e73a072f47e97d9f9cdc1e5f2d4d7cfe6465714894f0745a04c964929e558b",
+          "sourceSamples": "c8c1a19932e5a765b9b495f8e45dd9f87e37cd41728471d3c8195f8b0892c1b9",
+          "candidateSamples": "a39fa601579f8f181eba8af2597e92d5b17d7935472a05f9300801a8771a1997",
+          "latent": 0.31590424496113634,
+          "spectrum": 0.1579440097946695,
+          "waveform": 0.24487106150258137
+        },
+        {
+          "split": "drums",
+          "sourceWav": "006e724fb9fde8167181e24ec6b94f70f0d092c4f5352da903208d76def66314",
+          "candidateWav": "63fb3d79e53c0cb074cb3e28dc643500732bffa7b709e77417c1d6bb97a293b8",
+          "sourceSamples": "7cc79bc47ac30db1352dcd8f9397ad353323711d46ac902300a92fe9bbc22e23",
+          "candidateSamples": "fcdaa127beb6728fe62625f8fb11c41c58076ff0c1dfed8684c8035e636ec477",
+          "latent": 0.16557437735423622,
+          "spectrum": 0.15272834603590893,
+          "waveform": 0.21748402185146729
+        },
+        {
+          "split": "piano",
+          "sourceWav": "62a6eb1ea439c749ed3ce9e2cf06d6c7e16be6fd8c2ac890bae9e2033bc68536",
+          "candidateWav": "20a6f10bea9e036147db24f03d6ce64159c218863bd81f8f853ac59d38e29746",
+          "sourceSamples": "dc74465b94fdb6d08e5de9ed63dc37974540d15b5da2a62358ebd7a201ec5cbe",
+          "candidateSamples": "6b469e9ce2dd2b27e05a3e9683103118ecfcd4bbe169f9759f7e873f17307401",
+          "latent": 0.17538622091393208,
+          "spectrum": 0.26301210866700464,
+          "waveform": 0.3905292452088633
+        },
+        {
+          "split": "strings",
+          "sourceWav": "5bc84c93c4a63f976b609ace8a0560b5af23b0855a273648951c62a092980cb1",
+          "candidateWav": "de702541713a306d10310feb90ae82c321ba6c42361c8362c471a85a3aed47c0",
+          "sourceSamples": "665d218ee381a68215e903164c97c6fce8b4f94989fe038c00874b49d882bb02",
+          "candidateSamples": "bd62814739ea43416f9c656d149365d173b2e8c4c2b1c9e4f721fb9c0be1335c",
+          "latent": 0.14715214638483004,
+          "spectrum": 0.15937423364378075,
+          "waveform": 0.2163125641225695
+        },
+        {
+          "split": "brass",
+          "sourceWav": "473f38d7fcfeb23ca55988bebab660c7251b8c51b50c6135e0ce67a666df3d72",
+          "candidateWav": "2cab3ad6e8bbccf7c5b711a4da9933908b104a3059e42aa3a46e89636d2ac745",
+          "sourceSamples": "d7e9d7ff6f99a431f07354b9728c8bb101909dfd85cf6ee3d11e6e081f30589e",
+          "candidateSamples": "1cea2c649d1b2c64992003b1448cbfb98a02b781593af417c5f8992e5072e512",
+          "latent": 0.1548429261641934,
+          "spectrum": 0.18466018069182488,
+          "waveform": 0.27139686994729595
+        },
+        {
+          "split": "pulse",
+          "sourceWav": "a44826c9b92844ce95d3d54167f1e236c9cc45b44c201952ea6d4cdcf23dcc38",
+          "candidateWav": "ba7526b3b7104f389e9e683200fb1c0d6557fa1058e46b3ad574144a74348e85",
+          "sourceSamples": "f6a860df68a931b1118068325d8d031c200619a08f998e0bee43ff2c8a7619cd",
+          "candidateSamples": "ba039e9475d0a3e460308ee056cfe7886d3687b8585477c5f161f04df0323701",
+          "latent": 0.05026401875222873,
+          "spectrum": 0.051033846554693056,
+          "waveform": 0.07033349399600637
+        },
+        {
+          "split": "harp",
+          "sourceWav": "42e12f77d7159e722ce85c6c851bebc2fb128602051110b0335b33ce4c4c2f13",
+          "candidateWav": "592ffda7ec1ee60142dff9b45c789b36afc55e0bfad704f8671651c36b7c72b4",
+          "sourceSamples": "321e0229a816d3ae8a2aabc4dfddc2c0ab41f346a6c1d2913283db8e2fb07721",
+          "candidateSamples": "5390d02c31c06c9e81b8b594bc5c737bd03508e160411e8949b7d119e75c62e8",
+          "latent": 0.1667164291296736,
+          "spectrum": 0.12176140220087088,
+          "waveform": 0.16642982749538152
+        },
+        {
+          "split": "organ",
+          "sourceWav": "228a8cd89df80964c3a3fc2b5162751354736c2759cba5f9563bf3473874d3d7",
+          "candidateWav": "425071c997b1b2a6a289d06feb45fb13f51588a5802cc9a48da534e61cd42ddc",
+          "sourceSamples": "db5e23de5855ecad93de8900b462f7b8738014d4b1cb4e470430b1a672412fb9",
+          "candidateSamples": "ae063a7c8eafb683d471f5c494c49ca26f72ade0eb6f5a2cc0802d3812f5c4ee",
+          "latent": 0.165788329076666,
+          "spectrum": 0.0987874118980096,
+          "waveform": 0.1309936210345838
+        },
+        {
+          "split": "breaks",
+          "sourceWav": "7f24ff98b10db021bcf9e16859f6c9c1ac43c9f6578bf5ddc21879318cc310bf",
+          "candidateWav": "c09bf7d728d2c4675413bd214c7d4279c4654bf7fc6d9860983995f5431452f0",
+          "sourceSamples": "d1a8a6ea6453073ff8f1d22af0caedbd030376755fa411cfbe337a99902ae4e6",
+          "candidateSamples": "cf5875e4235da728c0efd183ea3e1103453860b65ca0a3c0237c74c37604fb96",
+          "latent": 0.13819566011930842,
+          "spectrum": 0.20446354663860813,
+          "waveform": 0.29906208920505634
+        },
+        {
+          "split": "steel",
+          "sourceWav": "2f59dbe29e0366c4b90c88c23ae2ee64c3470bcec38c2a669ede38f08e2936c4",
+          "candidateWav": "c644bbf03ba0ab6ed07377a9287dc928e05befda87b0c14cbad47cfa5141619d",
+          "sourceSamples": "621b5d7d3afddd6fff0dbb40fc33f08300f58cab9c6a1701d747ada08d822d1c",
+          "candidateSamples": "babd2f0e98f969c14e37fc40609d1f2c047ed4360bd56e9aab6b3809c7e324d4",
+          "latent": 0.15442779208984497,
+          "spectrum": 0.0967223931557306,
+          "waveform": 0.17783497978434573
+        }
+      ]
+    },
+    {
+      "candidate": "cc41c6fff7ac6b0cb24e164bf070f6401fb2c7ae61dab23fb20022a30377c607",
+      "outputBytes": 5911409420,
+      "summarySha256": "f1cb647f3af2f92c7eaf905d047a847deb18fbcc6f03b36c53f04b293a462954",
+      "cases": [
+        {
+          "split": "calibration",
+          "sourceWav": "e9bc4c108a36503c2fdbf613f12e1f2ea7e99eda24082b62a7b3b452c37d03dd",
+          "candidateWav": "75fbe0d210661936ade9b9f2fe6d4031459d6c14bc55d559f9dc5cf4304098cd",
+          "sourceSamples": "ef4c277802d8ce7257207fc07d0bec1a2ff8baa72aa862007ee5713cd8e86e34",
+          "candidateSamples": "2a9620c4092febac4cdef89af6ae8c4129cb7e4d1e1bb70c9326436cb4939795",
+          "latent": 0.06950097320022924,
+          "spectrum": 0.06867662592539481,
+          "waveform": 0.09756857506320768
+        },
+        {
+          "split": "holdout",
+          "sourceWav": "f5c27d1949df800148d36d2fa58aa0426da6e1daa87e22d3b8704eafb7cc7a3f",
+          "candidateWav": "80fd047ae92bc167631b11c1c83e4616794efd3055c93f271635503c0b582839",
+          "sourceSamples": "a61f33385cb8ec91665fa493277b82c57eabe6dc6a4f4ccf6f7b652091ed75cc",
+          "candidateSamples": "68481b60945f516531c6f7bd323ae087038a83f08b51ca48cc3d2eda1862b4cf",
+          "latent": 0.4043508004906189,
+          "spectrum": 0.3381868780101587,
+          "waveform": 0.5219126576450511
+        }
+      ]
+    },
+    {
+      "candidate": "265ea986a9117f2bafd487d44fca7683a1c1b66fe9a17ed5089c1a46f1e18293",
+      "outputBytes": 6246604020,
+      "summarySha256": "3092814a2273d6f1a8371ece09f8213044d468b2ffb9139bc3a2c5aa12f11c4c",
+      "cases": [
+        {
+          "split": "calibration",
+          "sourceWav": "e9bc4c108a36503c2fdbf613f12e1f2ea7e99eda24082b62a7b3b452c37d03dd",
+          "candidateWav": "1eaf45c81e9a9d5bf8056fcce6ab14102fb1fa43c5c7bc70b228af5ee27a2d19",
+          "sourceSamples": "ef4c277802d8ce7257207fc07d0bec1a2ff8baa72aa862007ee5713cd8e86e34",
+          "candidateSamples": "b8881232aee5fc8c9e71bcc04053c83ba363990efee9975bb24b0046d5577910",
+          "latent": 0.06828441610855271,
+          "spectrum": 0.06584803860054878,
+          "waveform": 0.093184055898366
+        },
+        {
+          "split": "holdout",
+          "sourceWav": "f5c27d1949df800148d36d2fa58aa0426da6e1daa87e22d3b8704eafb7cc7a3f",
+          "candidateWav": "c8b9ed0051e31f14c40d6aa3b8ad54b6fd63d54d431555af384e386863c419a4",
+          "sourceSamples": "a61f33385cb8ec91665fa493277b82c57eabe6dc6a4f4ccf6f7b652091ed75cc",
+          "candidateSamples": "0e5cf35aab1d2d9297ed0e0e6618f1b941b60e3a1ddad08e8f21bcdfd506527f",
+          "latent": 0.34681284969565535,
+          "spectrum": 0.29526317313670497,
+          "waveform": 0.45041798744921835
+        },
+        {
+          "split": "flute",
+          "sourceWav": "ff241c78b804e55d4006302c5f8a9d1b0391933c266e6631f67c4273c951b5c3",
+          "candidateWav": "82c26255ef43af10c21683618804c93a470b812c61bd1f2e9a03700fce522f25",
+          "sourceSamples": "c8c1a19932e5a765b9b495f8e45dd9f87e37cd41728471d3c8195f8b0892c1b9",
+          "candidateSamples": "cf7fc80f57f80423b6bb33465e9447a29dbce5c07a3e3d0c2a1a9572cc3508e8",
+          "latent": 0.2245581567563178,
+          "spectrum": 0.13443307057401896,
+          "waveform": 0.19101058725805595
+        },
+        {
+          "split": "drums",
+          "sourceWav": "006e724fb9fde8167181e24ec6b94f70f0d092c4f5352da903208d76def66314",
+          "candidateWav": "ed6e36a259db942ddd81bd9ba508a6a5995902e035ef14a1a57db6e3d3c68495",
+          "sourceSamples": "7cc79bc47ac30db1352dcd8f9397ad353323711d46ac902300a92fe9bbc22e23",
+          "candidateSamples": "4d2414b9135f651cc42e5b44381ee62463436442606c72e4c207173c631de895",
+          "latent": 0.16155860310277886,
+          "spectrum": 0.14913501173741284,
+          "waveform": 0.2079829048400581
+        }
+      ]
+    },
+    {
+      "candidate": "0ac14760f55b6d01017f5308984c8df3326cf0d7b6f0cc4a7311db07852c4506",
+      "outputBytes": 6246378348,
+      "summarySha256": "449beeab42a6f485afac222db08f6ffd6738e555f8acf1dd3b7e9aa144ef4891",
+      "cases": [
+        {
+          "split": "calibration",
+          "sourceWav": "e9bc4c108a36503c2fdbf613f12e1f2ea7e99eda24082b62a7b3b452c37d03dd",
+          "candidateWav": "e224397ca9fc03e3b6a73756feccb90e774e33434ca88dd5a76518938025bc46",
+          "sourceSamples": "ef4c277802d8ce7257207fc07d0bec1a2ff8baa72aa862007ee5713cd8e86e34",
+          "candidateSamples": "80e67ece53cfec4d40f50fcdb8b6e315a8a0a82923b22ea5a95c70659434b774",
+          "latent": 0.07598832870555676,
+          "spectrum": 0.07164919302560972,
+          "waveform": 0.09739068337367131
+        },
+        {
+          "split": "holdout",
+          "sourceWav": "f5c27d1949df800148d36d2fa58aa0426da6e1daa87e22d3b8704eafb7cc7a3f",
+          "candidateWav": "49e2e98a90aea5d2f7e21e2c4b428be0f37a90ccd5b20a802e9ddb7639dda2a8",
+          "sourceSamples": "a61f33385cb8ec91665fa493277b82c57eabe6dc6a4f4ccf6f7b652091ed75cc",
+          "candidateSamples": "421c7833644bf6e67d71d9c0fb9df759a514ffb1a619f8d62aa98f979bdf1203",
+          "latent": 0.2804376433622938,
+          "spectrum": 0.26178025149273493,
+          "waveform": 0.34169512701482035
+        },
+        {
+          "split": "flute",
+          "sourceWav": "ff241c78b804e55d4006302c5f8a9d1b0391933c266e6631f67c4273c951b5c3",
+          "candidateWav": "2374fd8845e4dc108369deac575c4572877d1a548695581a3c70b8888729200e",
+          "sourceSamples": "c8c1a19932e5a765b9b495f8e45dd9f87e37cd41728471d3c8195f8b0892c1b9",
+          "candidateSamples": "b7378ee9b1be57ed556d0b176a09265c96527ea1482814a209be69805a8dc54e",
+          "latent": 0.14930232582971747,
+          "spectrum": 0.08781911252447237,
+          "waveform": 0.12603719782176864
+        },
+        {
+          "split": "drums",
+          "sourceWav": "006e724fb9fde8167181e24ec6b94f70f0d092c4f5352da903208d76def66314",
+          "candidateWav": "94f49134dfa719526f3849bb60c04ed8c49119f0504ceffe2fa9683fd726dc3b",
+          "sourceSamples": "7cc79bc47ac30db1352dcd8f9397ad353323711d46ac902300a92fe9bbc22e23",
+          "candidateSamples": "3d5c5ed9ac367523f0111437192000378f153d0bd2dadbd24a6aa2488fc31cb1",
+          "latent": 0.15471272410645995,
+          "spectrum": 0.14089255096034867,
+          "waveform": 0.19230000744047124
+        },
+        {
+          "split": "piano",
+          "sourceWav": "62a6eb1ea439c749ed3ce9e2cf06d6c7e16be6fd8c2ac890bae9e2033bc68536",
+          "candidateWav": "367b4d58af76992ca15391140b67f8e8a6903852d5e97e04806cf1e302d70689",
+          "sourceSamples": "dc74465b94fdb6d08e5de9ed63dc37974540d15b5da2a62358ebd7a201ec5cbe",
+          "candidateSamples": "4351de5deb7bdf4f92de0c62595e638e6b001249d06e21aee305acf27c443691",
+          "latent": 0.16468972304338086,
+          "spectrum": 0.2568445429971506,
+          "waveform": 0.36521788245877107
+        },
+        {
+          "split": "strings",
+          "sourceWav": "5bc84c93c4a63f976b609ace8a0560b5af23b0855a273648951c62a092980cb1",
+          "candidateWav": "f369dbd9ae7107eb746ae2fca9f4600fe44831ebd0e1bfcbf656cddbd3f43457",
+          "sourceSamples": "665d218ee381a68215e903164c97c6fce8b4f94989fe038c00874b49d882bb02",
+          "candidateSamples": "c680794e8e298ee983162972443af232c5bfc6c0f0b58d3a1141a320c6b76570",
+          "latent": 0.1148070250885156,
+          "spectrum": 0.1338406904807806,
+          "waveform": 0.17746884429741103
+        },
+        {
+          "split": "brass",
+          "sourceWav": "473f38d7fcfeb23ca55988bebab660c7251b8c51b50c6135e0ce67a666df3d72",
+          "candidateWav": "fa1a5f0677ba7293d99c374dab48bdb6b2b9d2d1236ec9d381d41e25d44c7b21",
+          "sourceSamples": "d7e9d7ff6f99a431f07354b9728c8bb101909dfd85cf6ee3d11e6e081f30589e",
+          "candidateSamples": "9609d9d7c828b2ac5a166646e9a805d400307302ecc794fc4bf21900673eec78",
+          "latent": 0.11122473255021592,
+          "spectrum": 0.08761975108273086,
+          "waveform": 0.1105522570278601
+        },
+        {
+          "split": "pulse",
+          "sourceWav": "a44826c9b92844ce95d3d54167f1e236c9cc45b44c201952ea6d4cdcf23dcc38",
+          "candidateWav": "6402028a0b570f8c3805c41f4c55dc731e2a2057f76f65d1d4ec84a74ec02ed0",
+          "sourceSamples": "f6a860df68a931b1118068325d8d031c200619a08f998e0bee43ff2c8a7619cd",
+          "candidateSamples": "781e654846c3d8deb19dbe934236aec4295e7fe3c0f27d04f0ed121ca16dbac2",
+          "latent": 0.05864413247477996,
+          "spectrum": 0.07207346784868061,
+          "waveform": 0.09457684177029575
+        },
+        {
+          "split": "harp",
+          "sourceWav": "42e12f77d7159e722ce85c6c851bebc2fb128602051110b0335b33ce4c4c2f13",
+          "candidateWav": "1f25401d36cfbb451b2001f1a51d99917703c97ad540d30399a8e2912fd5007c",
+          "sourceSamples": "321e0229a816d3ae8a2aabc4dfddc2c0ab41f346a6c1d2913283db8e2fb07721",
+          "candidateSamples": "b90852c6fd4aa1f5dc0180dace81032c6df56e461add821d104608d2c7c6875f",
+          "latent": 0.1976279644311305,
+          "spectrum": 0.13066012987195078,
+          "waveform": 0.17573379228572686
+        },
+        {
+          "split": "organ",
+          "sourceWav": "228a8cd89df80964c3a3fc2b5162751354736c2759cba5f9563bf3473874d3d7",
+          "candidateWav": "bb4221221d3c7fe62e73b01849b2e5b802fed25086e3d43b464564edb366cf45",
+          "sourceSamples": "db5e23de5855ecad93de8900b462f7b8738014d4b1cb4e470430b1a672412fb9",
+          "candidateSamples": "086ea3b678695d6d423da7826fe8f2a7ae7456e781a0541fb5401a8882d113e4",
+          "latent": 0.08858648767370576,
+          "spectrum": 0.06945087084229377,
+          "waveform": 0.10501035002612333
+        },
+        {
+          "split": "breaks",
+          "sourceWav": "7f24ff98b10db021bcf9e16859f6c9c1ac43c9f6578bf5ddc21879318cc310bf",
+          "candidateWav": "eaecc108a3f3910b5eb895b9daa702352cd14357b851369f40a2a6b020567f5f",
+          "sourceSamples": "d1a8a6ea6453073ff8f1d22af0caedbd030376755fa411cfbe337a99902ae4e6",
+          "candidateSamples": "71df948053486f79ce8b43ca1fbc7cb5939302fe3947f8af68602dd0d3568701",
+          "latent": 0.10754507322582585,
+          "spectrum": 0.13027836295735365,
+          "waveform": 0.2227846122541421
+        },
+        {
+          "split": "steel",
+          "sourceWav": "2f59dbe29e0366c4b90c88c23ae2ee64c3470bcec38c2a669ede38f08e2936c4",
+          "candidateWav": "1ed65f336aced3ac42b17f87e39a0a4c777a99516a5e8b94e96c4ebc2ca3c769",
+          "sourceSamples": "621b5d7d3afddd6fff0dbb40fc33f08300f58cab9c6a1701d747ada08d822d1c",
+          "candidateSamples": "f58d130e5c340a37e8a9fec4c52ff46b5b6790ad0157f35f58d6ab527cb489c6",
+          "latent": 0.1581670565904617,
+          "spectrum": 0.10841157551705705,
+          "waveform": 0.20070470498045864
+        }
+      ]
+    },
+    {
+      "candidate": "872b51bb918b7f115c0be690823ded7350a76d6fb68f561bc2e11e9f277e4244",
+      "outputBytes": 6246604044,
+      "summarySha256": "3092814a2273d6f1a8371ece09f8213044d468b2ffb9139bc3a2c5aa12f11c4c",
+      "cases": [
+        {
+          "split": "calibration",
+          "sourceWav": "e9bc4c108a36503c2fdbf613f12e1f2ea7e99eda24082b62a7b3b452c37d03dd",
+          "candidateWav": "2d8be9f84643d4f9fc916062144b5a5b17ccfdb55d8e12d7a7547ffa4cedfaec",
+          "sourceSamples": "ef4c277802d8ce7257207fc07d0bec1a2ff8baa72aa862007ee5713cd8e86e34",
+          "candidateSamples": "6b849a40959dda57b5e03760f91786dc62b9aaf27827586ac87a50b63fd2ffbf",
+          "latent": 0.10397268781050599,
+          "spectrum": 0.08034196330703164,
+          "waveform": 0.11319942299602472
+        },
+        {
+          "split": "holdout",
+          "sourceWav": "f5c27d1949df800148d36d2fa58aa0426da6e1daa87e22d3b8704eafb7cc7a3f",
+          "candidateWav": "b668fabaab3c2e98c0badadab5e1df3e4fd26931507fe233aa89fd7494383b86",
+          "sourceSamples": "a61f33385cb8ec91665fa493277b82c57eabe6dc6a4f4ccf6f7b652091ed75cc",
+          "candidateSamples": "331e7efd210b5dd278927c90dd9457168a817b50c5bdcf8fb9ad5ab1616e9067",
+          "latent": 0.42373312515223,
+          "spectrum": 0.3434915837080874,
+          "waveform": 0.5213257186923781
+        },
+        {
+          "split": "flute",
+          "sourceWav": "ff241c78b804e55d4006302c5f8a9d1b0391933c266e6631f67c4273c951b5c3",
+          "candidateWav": "70aaf4e6a28f6df1a46a19f55f2933b2d7e16cbcd11d3d8037677b8b066c3af6",
+          "sourceSamples": "c8c1a19932e5a765b9b495f8e45dd9f87e37cd41728471d3c8195f8b0892c1b9",
+          "candidateSamples": "0c93de01b9d80abee3556ed405c2c90ad95ffdee82726c1c0479ddad6aaeb673",
+          "latent": 0.2059589947743005,
+          "spectrum": 0.1061173393949958,
+          "waveform": 0.14763034180646958
+        },
+        {
+          "split": "drums",
+          "sourceWav": "006e724fb9fde8167181e24ec6b94f70f0d092c4f5352da903208d76def66314",
+          "candidateWav": "ddddd6ffe6ce2a5c8096dc49c75a1a1531d311b980cff4ba4cbb54a5df617f77",
+          "sourceSamples": "7cc79bc47ac30db1352dcd8f9397ad353323711d46ac902300a92fe9bbc22e23",
+          "candidateSamples": "258cabd78d112833b000b226dfb462773a877b06d8b5e40651e4aa8c6cf7b937",
+          "latent": 0.15694827714236792,
+          "spectrum": 0.14257602268360356,
+          "waveform": 0.2089228107937334
+        }
+      ]
+    }
+  ]
+}

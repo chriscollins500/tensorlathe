@@ -1,11 +1,11 @@
 """Use a separate stock ComfyUI process to check a real native export."""
 
 import argparse
-from contextlib import nullcontext
 import hashlib
 import json
 import os
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 
@@ -35,11 +35,11 @@ def main():
     from comfy import options
 
     options.enable_args_parsing()
-    from comfy import sd
-    from comfyui_version import __version__ as comfy_version
-    from comfy_kitchen.tensor import QuantizedTensor
-    from safetensors import safe_open
     import torch
+    from comfy import sd
+    from comfy_kitchen.tensor import QuantizedTensor
+    from comfyui_version import __version__ as comfy_version
+    from safetensors import safe_open
 
     torch.set_num_threads(args.cpu_threads)
     if args.checkpoint:

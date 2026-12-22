@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -169,7 +170,7 @@ public static partial class OnlineModelCatalog
             {
                 using var model = await ReadJson(new Uri($"https://{Civitai}/api/v1/models/{modelId}"), Civitai, token);
                 var versions = model.RootElement.GetProperty("modelVersions");
-                if (versions.GetArrayLength() > 0) version = Number(versions[0], "id")?.ToString();
+                if (versions.GetArrayLength() > 0) version = Number(versions[0], "id")?.ToString(CultureInfo.InvariantCulture);
             }
         }
         else if (segments is ["api", "download", "models", var downloadVersion]) version = downloadVersion;
@@ -182,7 +183,7 @@ public static partial class OnlineModelCatalog
         var models = new List<RemoteModel>();
         foreach (var file in details.RootElement.GetProperty("files").EnumerateArray())
         {
-            string? id = Number(file, "id")?.ToString();
+            string? id = Number(file, "id")?.ToString(CultureInfo.InvariantCulture);
             string? name = Property(file, "name");
             if (!IsId(id) || fileId is not null && fileId != id || name is null || !SafeSegment(name) || !IsWeight(name)) continue;
             if (!file.TryGetProperty("hashes", out var hashes) || Property(hashes, "SHA256") is not string hash ||

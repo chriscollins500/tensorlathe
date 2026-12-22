@@ -1,11 +1,11 @@
 """Check evaluator sampling dispatch against the installed ComfyUI node classes."""
 
 import argparse
-from copy import copy
 import importlib.util
 import json
-from pathlib import Path
 import sys
+from copy import copy
+from pathlib import Path
 from types import SimpleNamespace
 
 
@@ -18,11 +18,13 @@ class ModelFixture:
         return copy(self)
 
     def get_model_object(self, name):
-        assert name == "model_sampling"
+        if not (name == "model_sampling"):
+            raise AssertionError
         return self.sampling
 
     def add_object_patch(self, name, sampling):
-        assert name == "model_sampling"
+        if not (name == "model_sampling"):
+            raise AssertionError
         self.sampling = sampling
 
 

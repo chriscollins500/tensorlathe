@@ -3,9 +3,9 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import struct
 import sys
+from pathlib import Path
 
 
 def header(stream, cap):

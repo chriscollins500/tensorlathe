@@ -86,7 +86,7 @@ public static class LegacyImporter
                 modelHash = Convert.ToHexStringLower(await SHA256.HashDataAsync(imported, token));
             var manifest = new LegacyImportReport("model-format-converter/legacy-import/v1", source, inputHash,
                 Path.Combine(destination, "model.safetensors"), modelHash, tensors, "Tensor-only ZIP, isolated CPU worker");
-            ConversionEngine.WriteJson(report, manifest);
+            ConversionEngine.WriteJson(report, manifest, token);
             token.ThrowIfCancellationRequested();
             Directory.Move(staging, destination);
             return manifest;

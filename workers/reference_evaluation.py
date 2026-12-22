@@ -238,7 +238,7 @@ def lora_evidence(source, output, args):
         pairs.append(samples)
         pipe.unload_lora_weights()
     cases = [{"prompt": prompt, "seed": seed, "strength": value, **difference(a, b)}
-             for (prompt, seed, value), a, b in zip(spec, *pairs)]
+             for (prompt, seed, value), a, b in zip(spec, *pairs, strict=False)]
     result = {"runtime": "Diffusers StableDiffusionXLPipeline, matching SDXL base", "base_sha256": fingerprint(args.base),
             "qualified": update["worst_relative_rmse"] <= 0.04 and
                          all(x["relative_rmse"] <= 0.11 for x in cases),
@@ -267,8 +267,8 @@ def checkpoint_evidence(source, output, args):
         predictions.append(predictions_for_path)
         del pipe
         gc.collect()
-    cases = [difference(a, b) for a, b in zip(*rounds)]
-    first_step = [difference(a, b) for a, b in zip(*predictions)]
+    cases = [difference(a, b) for a, b in zip(*rounds, strict=False)]
+    first_step = [difference(a, b) for a, b in zip(*predictions, strict=False)]
     result = {"runtime": "Diffusers StableDiffusionXLPipeline", "compute_dtype": "float32",
             "qualified": all(x["relative_rmse"] <= 0.11 for x in cases)
                          and all(x["relative_rmse"] <= 0.04 for x in first_step),
@@ -276,7 +276,7 @@ def checkpoint_evidence(source, output, args):
             "matched_first_step": first_step, "gates": {"image_relative_rmse": 0.11, "first_step_relative_rmse": 0.04}}
     if args.selection:
         rows = [{"prompt": text, "seed": seed, "image": image, "first_step": first}
-                for (text, seed), image, first in zip(spec, cases, first_step)]
+                for (text, seed), image, first in zip(spec, cases, first_step, strict=False)]
         result["selection"] = split_evidence(rows[:len(PROMPTS)], rows[len(PROMPTS):],
                                              lambda row: [(row["image"]["relative_rmse"], 0.11),
                                                           (row["first_step"]["relative_rmse"], 0.04)])

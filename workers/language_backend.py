@@ -1,54 +1,77 @@
 """Run the packaged CPU language-model exporters with an offline, safetensors-only input view."""
 
 import argparse
-from collections import deque
+import asyncio
 import json
 import math
 import os
-from pathlib import Path
 import re
 import runpy
-import subprocess
 import sys
 import tempfile
 import time
+from collections import deque
+from pathlib import Path
 from types import SimpleNamespace
-
 
 ROOT = Path(__file__).resolve().parent
 RESULT = "MFC_RESULT "
 
 
 def native(name, arguments, *, vulkan=False, require_image=False):
+    return asyncio.run(native_stream(name, arguments, vulkan, require_image))
+
+
+async def native_stream(name, arguments, vulkan, require_image):
+    if name not in {"llama-quantize", "llama-imatrix", "llama-completion", "llama-mtmd-cli", "llama-perplexity"}:
+        raise ValueError("Unknown language engine")
     backend = Path(os.environ.get("MFC_LANGUAGE_VULKAN", ROOT / "vulkan")) if vulkan else ROOT / "bin"
     program = backend / (name + ".exe")
+    if not program.is_absolute() or not program.is_file() or program.resolve(strict=True) != program:
+        raise ValueError("Expected a local language executable")
     tail = deque(maxlen=18)
     final_score = None
     image_encoded = False
     started = time.monotonic()
     last_message = started
-    with subprocess.Popen([str(program), *map(str, arguments)], cwd=program.parent,
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          text=True, encoding="utf-8", errors="replace") as child:
-        for line in child.stdout:
-            line = line.rstrip()
+    child = await asyncio.create_subprocess_exec(
+        str(program), *map(str, arguments), cwd=program.parent, stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, limit=1024 * 1024
+    )
+    try:
+        async for raw in child.stdout:
+            line = raw.decode("utf-8", errors="replace").rstrip()
             if not line:
                 continue
             tail.append(line[:500])
             match = re.search(r"Final estimate:.*?PPL\s*=\s*([0-9.eE+\-]+)", line)
             if match:
                 final_score = float(match[1])
-            if re.search(r"image (?:slice )?(?:encoded|evaluated)|encoded image|mtmd batch encoding done", line, re.I):
+            if re.search(r"image (?:slice )?(?:encoded|evaluated)|encoded image|mtmd batch encoding done", line, re.IGNORECASE):
                 image_encoded = True
             now = time.monotonic()
             if now - last_message >= 1.0:
                 print(line[:500], flush=True)
                 last_message = now
-        if child.wait() != 0:
+        if await child.wait() != 0:
             raise RuntimeError(f"{name} could not complete the operation. {' '.join(tail)[-2400:]}")
+    finally:
+        if child.returncode is None:
+            child.kill()
+            await child.stdout.read()
+            await child.wait()
     if require_image and not image_encoded:
         raise RuntimeError("The runtime did not confirm that it encoded the test image.")
     return {"seconds": time.monotonic() - started, "perplexity": final_score, "image_encoded": image_encoded}
+
+
+def load_local(factory, directory, **options):
+    """Require an existing local model directory, including for tokenizer and vision assets."""
+    root = Path(directory).resolve(strict=True)
+    if not root.is_dir():
+        raise NotADirectoryError(root)
+    options.update(local_files_only=True, trust_remote_code=False)
+    return factory(root, **options)
 
 
 def offline_transformers(threads):
@@ -152,7 +175,7 @@ def pack_hf(args):
         "bnb_4bit_use_double_quant": True,
     }
     config = transformers.BitsAndBytesConfig(**options)
-    model = transformers.AutoModelForCausalLM.from_pretrained(
+    model = load_local(transformers.AutoModelForCausalLM.from_pretrained,
         args.input, dtype="auto", device_map={"": "cpu"}, quantization_config=config, use_safetensors=True
     )
     model.save_pretrained(args.output, max_shard_size="1TB")
@@ -161,9 +184,11 @@ def pack_hf(args):
 
 def pack_hf_fp8(args, torch, transformers):
     from transformers.integrations.finegrained_fp8 import Fp8Quantize
-    from transformers.quantizers.quantizer_finegrained_fp8 import FineGrainedFP8HfQuantizer
+    from transformers.quantizers.quantizer_finegrained_fp8 import (
+        FineGrainedFP8HfQuantizer,
+    )
 
-    model = transformers.AutoModelForCausalLM.from_pretrained(args.input, dtype="auto", use_safetensors=True)
+    model = load_local(transformers.AutoModelForCausalLM.from_pretrained, args.input, dtype="auto", use_safetensors=True)
     if model.config.model_type not in {"llama", "qwen2", "qwen3", "mistral"}:
         raise RuntimeError("Fine-grained FP8 currently supports dense Llama, Qwen2, Qwen3, and Mistral checkpoints.")
     block = 128
@@ -191,8 +216,8 @@ def pack_hf_fp8(args, torch, transformers):
 def pack_hf_round(args, torch, transformers):
     from auto_round import AutoRound
 
-    tokenizer = transformers.AutoTokenizer.from_pretrained(args.input)
-    model = transformers.AutoModelForCausalLM.from_pretrained(args.input, dtype="float32", use_safetensors=True)
+    tokenizer = load_local(transformers.AutoTokenizer.from_pretrained, args.input)
+    model = load_local(transformers.AutoModelForCausalLM.from_pretrained, args.input, dtype="float32", use_safetensors=True)
     model.name_or_path = args.input.resolve().as_posix()
     block = 96
     count = 16 if args.iterations > 8 else 8
@@ -226,7 +251,7 @@ def restore_source_precision(source, output, torch):
     original = {}
     for shard in source.glob("*.safetensors"):
         with safe_open(shard, framework="pt", device="cpu") as weights:
-            for name in weights.keys():
+            for name in iter(weights.keys()):
                 dtype = saved_dtypes.get(weights.get_slice(name).get_dtype())
                 if dtype is not None:
                     original[name] = dtype
@@ -238,7 +263,7 @@ def restore_source_precision(source, output, torch):
         with safe_open(file, framework="pt", device="cpu") as packed:
             replacements = {}
             bytes_saved = 0
-            for name in packed.keys():
+            for name in iter(packed.keys()):
                 if name not in original or packed.get_slice(name).get_dtype() != "F32":
                     continue
                 weight = packed.get_tensor(name)
@@ -249,7 +274,7 @@ def restore_source_precision(source, output, torch):
                     replacements[name] = narrowed
                     bytes_saved += weight.numel() * 2
             if replacements:
-                tensors = {name: replacements[name] if name in replacements else packed.get_tensor(name) for name in packed.keys()}
+                tensors = {name: replacements[name] if name in replacements else packed.get_tensor(name) for name in iter(packed.keys())}
                 save_file(tensors, temporary, metadata=packed.metadata())
             return bytes_saved
 
@@ -302,8 +327,8 @@ def load_awq_reference(torch, transformers, args, config):
 
 def smoke_hf(args):
     torch, transformers = offline_transformers(args.threads)
-    tokenizer = transformers.AutoTokenizer.from_pretrained(args.tokenizer or args.input)
-    config = transformers.AutoConfig.from_pretrained(args.input)
+    tokenizer = load_local(transformers.AutoTokenizer.from_pretrained, args.tokenizer or args.input)
+    config = load_local(transformers.AutoConfig.from_pretrained, args.input)
     packing = getattr(config, "quantization_config", None) or {}
     method = packing.get("quant_method")
     decoder = "Transformers"
@@ -316,7 +341,7 @@ def smoke_hf(args):
             config.quantization_config = transformers.AutoRoundConfig.from_dict(dict(packing)).to_dict()
             dtype = "bfloat16"
             decoder = "Transformers with AutoRound Torch"
-        model, info = transformers.AutoModelForCausalLM.from_pretrained(
+        model, info = load_local(transformers.AutoModelForCausalLM.from_pretrained,
             args.input, config=config, dtype=dtype, use_safetensors=True, device_map={"": "cpu"}, output_loading_info=True
         )
         if info.get("missing_keys") or info.get("mismatched_keys"):
