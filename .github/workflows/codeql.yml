@@ -49,7 +49,7 @@ jobs:
         if: matrix.language == 'csharp' || matrix.language == 'c-cpp'
         with:
           global-json-file: global.json
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
@@ -69,7 +69,7 @@ jobs:
           $preview = @(Get-ChildItem -LiteralPath artifacts -File -Filter 'TensorLathe-windows-x64-preview-*.zip')
           if ($preview.Count -ne 1) { throw 'Expected one Windows preview for the setup build.' }
           ./eng/Build-WindowsInstallers.ps1 -Archive $preview[0].FullName -OutputDirectory (Join-Path $env:RUNNER_TEMP 'codeql-installers')
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
           upload-database: false
