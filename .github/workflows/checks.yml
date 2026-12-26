@@ -34,7 +34,7 @@ jobs:
       - run: node --test site/site.test.mjs scripts/github.test.mjs
       - run: node site/build.mjs --out .scratch/template-site
       - run: node site/verify.mjs --dir .scratch/template-site
-      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7 # v5.2.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         if: runner.os == 'Windows'
         with:
           global-json-file: global.json
